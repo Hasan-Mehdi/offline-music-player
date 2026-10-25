@@ -1020,7 +1020,8 @@ static void dio_screen(app *a, gfx *g, float t)
     if (a->cur_valid) {
         uint32_t len = a->ps.length_ms;
         int x1 = len ? 44 + (int)((uint64_t)73 * (a->ps.elapsed_ms > len ? len : a->ps.elapsed_ms) / len) : 44;
-        for (int x = 44; x < 117; x++) ck_point(g, x, 82, x < x1 ? H(0xf4eee2) : H(0x15171f));
+        for (int x = 44; x < 117; x++)                     /* only on the screen: the earcup and the H2 stand in front */
+            if (dio_id[82][x] == DO_NOW) ck_point(g, x, 82, x < x1 ? H(0xf4eee2) : H(0x15171f));
     } else if (dmod(t, 1.06f) < .53f) {
         ck_point(g, 78, 80, H(0xf4eee2));
         ck_point(g, 79, 80, H(0xf4eee2));
@@ -1375,6 +1376,31 @@ static void dio_vibe(app *a, gfx *g, uint32_t now, int playing)
     }
 }
 
+/* a dark plate across the top, x0..x1, its corners cut on the grid */
+static void dio_plate(gfx *g, int x0, int x1)
+{
+    const px16 c = H(0x241a14);
+    x0 &= ~1;
+    g_fill(g, x0 + 2, 0, x1 - x0 - 4, 18, c);
+    g_fill(g, x0, 0, x1 - x0, 16, c);
+}
+
+/* the time (top left), the earbuds' and the H2's battery (top right): cream figures on dark
+ * plates. The user, 10-25: brown figures on the wall and the leaves were hard to read */
+static void dio_figures(app *a, gfx *g)
+{
+    const px16 ink = H(0xf4eee2);
+    px_mono = F_MONO12;
+    int l = px_battery(a, g, LCD_W - 8, 13, ink);          /* where it reaches; then the plate, then it again */
+    if (l < LCD_W - 8) {
+        dio_plate(g, l - 6, LCD_W);
+        px_battery(a, g, LCD_W - 8, 13, ink);
+    }
+    dio_plate(g, 62 - text_w(F(a, F_MONO12), "00:00", 0) - 6, 68);
+    px_time(a, g, 62, 13, ink);
+    px_mono = F_MONO10;
+}
+
 /* the still frame with its overlays, kept so what moves can be drawn over it */
 static px16 dio_bg[LCD_W * BAR_Y];
 static int dio_ok;
@@ -1441,8 +1467,7 @@ static void dio_live(app *a, gfx *g, uint32_t now)
     dio_vibe(a, g, now, playing);                          /* first: the rest goes over the wall */
     dio_clock_hands(g, T);
     dio_plants(g, t, cur == 6);
-    px_battery(a, g, LCD_W - 8, 12, C565(0x3a, 0x2a, 0x20));    /* over the leaves: the pothos and fern reach them */
-    px_time(a, g, 62, 12, C565(0x3a, 0x2a, 0x20));
+    dio_figures(a, g);                                      /* over the leaves: the pothos and fern reach them */
     dio_steam(g, t);
     dio_screen(a, g, t);
     dio_bits(a, g, t, now, playing);
@@ -1560,8 +1585,7 @@ static void dio_home(app *a, gfx *g)
     int pid = cur < N_MENU ? ID_OF[cur] : DO_RACK0 + cur - N_MENU;
     dio_paint(g, pid);
     dio_monitor(a, g, pid);
-    px_battery(a, g, LCD_W - 8, 12, C565(0x3a, 0x2a, 0x20));     /* the picked thing's tag goes on with him (dio_live) */
-    px_time(a, g, 62, 12, C565(0x3a, 0x2a, 0x20));               /* top left, clear of the tags */
+    dio_figures(a, g);                                       /* the picked thing's tag goes on with him (dio_live) */
     for (int y = 0; y < BAR_Y; y++) memcpy(dio_bg + y * LCD_W, g->px + y * g->stride, LCD_W * 2);
     dio_ok = 1;
     petl.live = 1;

@@ -318,6 +318,14 @@ void sym_draw(gfx *g, int kind, float cx, float cy, float s, px16 fg, px16 bg, p
             bar(g, cx + k * .22f * s, cy, cx + k * .36f * s, cy + .36f * s, .13f * s, fg);
         }
         break;
+    case SYM_REPEAT:                                 /* round and round: two arrows, each turning back */
+        bar(g, cx - .4f * s, cy - .24f * s, cx + .2f * s, cy - .24f * s, .11f * s, fg);
+        bar(g, cx - .4f * s, cy - .24f * s, cx - .4f * s, cy + .04f * s, .11f * s, fg);
+        tri(g, cx + .16f * s, cy - .44f * s, cx + .46f * s, cy - .24f * s, cx + .16f * s, cy - .04f * s, fg);
+        bar(g, cx + .4f * s, cy + .24f * s, cx - .2f * s, cy + .24f * s, .11f * s, fg);
+        bar(g, cx + .4f * s, cy + .24f * s, cx + .4f * s, cy - .04f * s, .11f * s, fg);
+        tri(g, cx - .16f * s, cy + .04f * s, cx - .46f * s, cy + .24f * s, cx - .16f * s, cy + .44f * s, fg);
+        break;
     case SYM_CAR: {                                  /* a car from the side: cabin, body, wheels */
         float p[8] = { cx - .22f * s, cy - .3f * s, cx + .14f * s, cy - .3f * s,
                        cx + .28f * s, cy - .06f * s, cx - .34f * s, cy - .06f * s };

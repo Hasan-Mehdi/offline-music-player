@@ -28,7 +28,7 @@ PEAK = 0.45                      # of full scale: as loud as the music, not a ju
 OPEN = [("doorOpen_1", .37, 1.0),      # the handle, the latch: its clack at .46, as it swings
         ("creak1", .52, .8)]           # the hinge through the swing (.52 - .98)
 CLOSE = [("creak3", .36, .8),          # swinging shut (.34 - .70)
-         ("doorClose_4", .60, 1.0)]    # the slam at .69, when the screen shakes
+         ("doorClose_4", .61, 1.0)]    # the slam at .70, when the door lands and the screen shakes
 
 
 def pack():

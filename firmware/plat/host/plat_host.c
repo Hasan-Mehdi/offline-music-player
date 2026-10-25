@@ -415,13 +415,17 @@ void plat_dev_range(int which, int *lo, int *hi, int *step)
 
 void plat_dev_save(void) {}
 
+static int repeat_one;
+void plat_repeat_one(int on) { repeat_one = on; }
+
 void plat_host_advance(uint32_t ms)
 {
     sim_ms += ms;
     if (active && playing) {
         pos_ms += ms;
         if (pos_ms >= len_ms()) {
-            if (qi + 1 < qn) { qi++; pos_ms = 0; }
+            if (repeat_one) pos_ms = 0;
+            else if (qi + 1 < qn) { qi++; pos_ms = 0; }
             else { playing = 0; pos_ms = len_ms(); }
         }
     }

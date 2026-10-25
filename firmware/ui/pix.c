@@ -279,6 +279,13 @@ void ck_sym(gfx *g, int kind, int cx, int cy, int s, px16 fg, px16 bg, px16 acc,
     int n = (s + 1) / 2;
     if (n < 4) n = 4;
     if (n > 64) n = 64;
+    if (kind == SYM_REPEAT && n <= 10) {          /* drawn small its two arrows run together: by hand */
+        static const char *const R[7] = { "....#..", "######.", "#...#..", "#.....#", "..#...#", ".######", "..#...." };
+        for (int y = 0; y < 7; y++)
+            for (int x = 0; x < 7; x++)
+                if (R[y][x] == '#') put2(g, cx / 2 - 3 + x, cy / 2 - 3 + y, fg);
+        return;
+    }
     gfx t;
     g_init(&t, symbuf, n, n, n);
     g_fill(&t, 0, 0, n, n, bg);

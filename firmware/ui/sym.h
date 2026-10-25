@@ -14,6 +14,7 @@ enum {
     SYM_SOUND, SYM_SCREEN, SYM_SLEEP, SYM_POWER, SYM_BT, SYM_CLOCK, SYM_DISLIKE, SYM_NEXT,
     SYM_PLAYBACK, SYM_THEME, SYM_PAUSE, SYM_STOP, SYM_PREV, SYM_GAMES, SYM_ORBIT, SYM_FISH,
     SYM_PHONES, SYM_BUDS, SYM_CAR,               /* Bluetooth devices, by kind */
+    SYM_REPEAT,                                  /* the song again: a loop round a 1 */
     SYM_COUNT
 };
 

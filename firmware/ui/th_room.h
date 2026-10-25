@@ -260,8 +260,11 @@ static void door_boot(gfx *g, uint32_t t, dr_inside_fn inside, int dx0, int dy0)
 static void door_off(gfx *g, uint32_t t, const px16 *from, int dx0, int dy0, px16 fill)
 {
     float tf = (float)t, back = dr_io(ez_seg(tf, 0, 380));
-    dr_cam c = { 1 + 2.7f * (1 - back) * (1 - back), 1.45f * (1 - dr_io(ez_seg(tf, 340, 700))), 1, 0 };
-    if (t > 690 && t < 740) c.shake = 1;                  /* it shuts */
+    /* the door swings shut faster and faster and lands at 700 with the slam (eased into the
+     * frame it looked shut ~70 ms early; the user, 10-25: the sound came too late) */
+    float sw = ez_seg(tf, 340, 700);
+    dr_cam c = { 1 + 2.7f * (1 - back) * (1 - back), 1.45f * (1 - sw * sw), 1, 0 };
+    if (t >= 700 && t < 750) c.shake = 1;                 /* it shuts */
     c.light = t < 760 ? 1 : 0;
     /* the room as it was, slid off as we back out */
     int sx = 2 * (int)lrintf(dx0 * back), sy = 2 * (int)lrintf(dy0 * back);

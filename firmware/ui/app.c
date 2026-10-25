@@ -26,6 +26,7 @@
 #define SESSION_MAX 512
 #define TRACKS_MAX 4096
 #define QMAX 256
+#define QROW_SONG 2              /* the Queue list: Shuffle, Repeat, then the songs */
 #define SHELF_N 12                /* covers on a shelf's strip */
 #define SHELF_ALL 400             /* songs in a shelf's list: what's still fresh of the card's pool */
 #define STALL_MS 6000             /* "playing" and the clock stood still this long: stuck */
@@ -125,6 +126,7 @@ struct app {
     int sheet, sheet_sel;
     uint32_t sheet_idx;
     int sheet_qpos;
+    int repeat1;                         /* the song plays again when it ends (the Queue's Repeat) */
     /* the queue on the card (q_save), brightness waiting to be saved */
     uint32_t qsave_ms, bright_ms;
     int qsave_dirty, bright_dirty;
@@ -377,9 +379,9 @@ static void open_view(app *a, int v)
     if (v == V_SETTINGS) { a->set_group = -1; settings_rows(a); }    /* the panels first */
     if (v == V_SAVED) { a->ls[V_SAVED].n = sv_load(); a->ls[V_SAVED].sel = 0; a->ls[V_SAVED].top = 0; }
     if (v == V_QUEUE) {
-        a->ls[V_QUEUE].n = a->qn + 2;
-        a->ls[V_QUEUE].sel = a->qpos > 0 ? a->qpos : 0;
-        a->ls[V_QUEUE].top = (float)(a->qpos > 1 ? a->qpos - 1 : 0);
+        a->ls[V_QUEUE].n = a->qn + 4;
+        a->ls[V_QUEUE].sel = QROW_SONG + a->qpos;
+        a->ls[V_QUEUE].top = (float)(a->qpos > 0 ? a->qpos : 0);
     }
     if (v == V_TRACKS) {
         switch (a->tracks_kind) {
@@ -510,6 +512,34 @@ static void q_remove(app *a, int pos)
     a->qn--;
     if (pos < a->qpos) a->qpos--;
     a->qsave_dirty = 1;
+}
+
+/* Shuffle: what's still to come in a new order; the song playing plays on. The player's
+ * queue is laid again behind it (out from the end, back in at the end) */
+static void q_shuffle(app *a)
+{
+    int from = a->qpos + 1, n = a->qn - from;
+    if (!a->cur_valid || n < 2) { say(a, "Nothing after this to shuffle"); return; }
+    uint32_t r = plat_ms() * 2654435761u ^ (uint32_t)plat_now();
+    for (int i = a->qn - 1; i > from; i--) {
+        r = r * 1664525u + 1013904223u;
+        int j = from + (int)((r >> 8) % (uint32_t)(i - from + 1));
+        uint32_t t = a->q[i]; a->q[i] = a->q[j]; a->q[j] = t;
+        uint8_t s = a->qsrc[i]; a->qsrc[i] = a->qsrc[j]; a->qsrc[j] = s;
+    }
+    int ok = 1;
+    for (int i = a->qn - 1; i >= from && ok; i--) ok = plat_queue_remove(i) == 0;
+    if (ok) for (int i = from; i < a->qn; i++) plat_queue_add(a->q[i], 0);
+    else plat_play_tracks(a->q, a->qn, a->qpos, a->ps.elapsed_ms);   /* where it can't take songs out */
+    a->qsave_dirty = 1;
+    say(a, "Shuffled what's next");
+}
+
+static void q_repeat(app *a, int on)
+{
+    a->repeat1 = on;
+    plat_repeat_one(on);
+    say(a, on ? "This song plays again and again. Next still moves on." : "Repeat off");
 }
 
 /* ------------------------------------------------------------------ the queue across power-off
@@ -2038,7 +2068,7 @@ static void draw_queue(app *a, gfx *g)
 {
     const palette *p = P(a);
     list_state *l = &a->ls[V_QUEUE];
-    l->n = a->qn + 2;                    /* under the songs: Save queue | Saved queues, one row */
+    l->n = a->qn + 4;                    /* over the songs Shuffle | Repeat, under them Save | Saved */
     l->sel = fx_clamp(l->sel, 0, l->n - 1);
     char cnt[24];
     snprintf(cnt, sizeof cnt, a->qn ? "%d of %d" : "empty", a->qpos + 1, a->qn);
@@ -2047,26 +2077,29 @@ static void draw_queue(app *a, gfx *g)
         txt(a, g, F_BODY10, 8, LIST_Y + ROW_H + 22, "Nothing queued. Play something and autoplay", p->sub, 0);
         txt(a, g, F_BODY10, 8, LIST_Y + ROW_H + 36, "keeps it going.", p->sub, 0);
     }
-    list_state v = { a->qn + 1, l->sel < a->qn ? l->sel : a->qn, l->top };
+    /* rows: the controls, the songs, Save | Saved; sel runs over each button of a row */
+    int vs = l->sel < QROW_SONG ? 0 : l->sel < QROW_SONG + a->qn ? l->sel - 1 : a->qn + 1;
+    list_state v = { a->qn + 2, vs, l->top };
     list_follow(&v, 6);
     l->top = v.top;
     g_clip(g, 0, LIST_Y, LCD_W, BAR_Y);
     int first = (int)floorf(l->top);
-    for (int i = first; i < first + 8 && i < v.n; i++) {
-        int y = LIST_Y + (int)lrintf((i - l->top) * ROW_H);
+    for (int r = first; r < first + 8 && r < v.n; r++) {
+        int y = LIST_Y + (int)lrintf((r - l->top) * ROW_H);
         if (y + ROW_H < LIST_Y || y > BAR_Y) continue;
-        if (i == a->qn) {
-            static const char *const lb[2] = { "Save queue", "Saved queues" };
-            static const int sy[2] = { SYM_QUEUE, SYM_LIBRARY };
+        if (r == 0 || r == a->qn + 1) {
+            const char *lb[2] = { "Shuffle", a->repeat1 ? "On repeat" : "Repeat song" };
+            int sy[2] = { SYM_SHUFFLE, SYM_REPEAT }, s0 = 0;
+            if (r) { lb[0] = "Save queue"; lb[1] = "Saved queues"; sy[0] = SYM_QUEUE; sy[1] = SYM_LIBRARY; s0 = QROW_SONG + a->qn; }
             int w = (LCD_W - 12) / 2;
             for (int k = 0; k < 2; k++)
-                SK(a)->button(a, g, 4 + k * w, y + 3, w - 6, ROW_H - 5, sy[k], lb[k], l->sel == a->qn + k, k);
+                SK(a)->button(a, g, 4 + k * w, y + 3, w - 6, ROW_H - 5, sy[k], lb[k], l->sel == s0 + k, k);
             continue;
         }
-        int live = i == a->qpos && a->cur_valid;
-        const char *note = live ? (a->ps.playing ? "playing" : "paused") :
+        int i = r - 1, live = i == a->qpos && a->cur_valid;
+        const char *note = live ? (a->repeat1 ? "on repeat" : a->ps.playing ? "playing" : "paused") :
                            a->qsrc[i] == QS_AUTO ? "autoplay" : NULL;
-        track_row(a, g, y, a->q[i], i == l->sel, live, i < a->qpos, note,
+        track_row(a, g, y, a->q[i], QROW_SONG + i == l->sel, live, i < a->qpos, note,
                   live ? p->red : p->blue, i + 1);
     }
     g_noclip(g);
@@ -2881,7 +2914,7 @@ static int sheet_items(app *a, const char *items[SHEET_MAX])
     if (a->sheet == SH_QROW) {
         int pos = a->sheet_qpos, n = 0, now = pos == a->qpos && a->cur_valid;
         items[n++] = liked ? "Unlike" : "Like";
-        items[n++] = now ? "Dislike, skip it" : pos > a->qpos ? "Dislike, take it out" : "Dislike";
+        items[n++] = "Dislike";             /* it skips or takes it out; the notice says which */
         if (!now) items[n++] = pos > a->qpos ? "Take it out" : "Play it again";
         else items[n++] = NEW_QUEUE;
         items[n++] = "Go to artist";
@@ -2890,7 +2923,7 @@ static int sheet_items(app *a, const char *items[SHEET_MAX])
     }
     if (a->sheet == SH_NOW) {
         items[0] = liked ? "Unlike" : "Like";
-        items[1] = "Dislike, skip it";
+        items[1] = "Dislike";
         items[2] = NEW_QUEUE;
         items[3] = "Go to artist";
         items[4] = "Queue";
@@ -3338,7 +3371,7 @@ static uint32_t focused_track(app *a)
     list_state *l = &a->ls[a->view];
     if (a->view == V_TRACKS && l->sel >= a->n_actions && l->sel - a->n_actions < a->n_tracks)
         return track_at(a, l->sel - a->n_actions);
-    if (a->view == V_QUEUE && l->sel < a->qn) return a->q[l->sel];
+    if (a->view == V_QUEUE && l->sel >= QROW_SONG && l->sel < QROW_SONG + a->qn) return a->q[l->sel - QROW_SONG];
     if (a->view == V_SEARCH && a->s_results && l->sel >= a->n_hit_artists &&
         l->sel - a->n_hit_artists < a->n_hits)
         return a->hits[l->sel - a->n_hit_artists].idx;
@@ -3457,7 +3490,7 @@ static void app_event_in(app *a, ui_ev e)
     if (e.k == K_MENU) {
         if (a->view == V_NOW && a->cur_valid) { open_sheet(a, SH_NOW, a->cur); return; }
         if (a->view == V_QUEUE && a->qn) {         /* the song under the cursor, played or to come */
-            int r = a->ls[V_QUEUE].sel;
+            int r = a->ls[V_QUEUE].sel - QROW_SONG;
             if (r >= 0 && r < a->qn) { open_sheet(a, SH_QROW, a->q[r]); a->sheet_qpos = r; return; }
         }
         if (a->peeking) peek_stop(a);
@@ -3568,14 +3601,16 @@ static void app_event_in(app *a, ui_ev e)
     case V_TRACKS: case V_QUEUE:
         if (e.k == K_SCROLL) list_scroll(&a->ls[a->view], e.d);
         else if (e.k == K_PLAY) {
-            int s = a->ls[V_QUEUE].sel;
+            int s = a->ls[V_QUEUE].sel - QROW_SONG;
             if (a->view == V_TRACKS) tracks_select(a);
+            else if (s == -2) q_shuffle(a);
+            else if (s == -1) q_repeat(a, !a->repeat1);
             else if (s < a->qn) q_jump(a, s);
             else if (s == a->qn) save_queue(a);
             else push(a, V_SAVED);
         } else if (e.k == K_PLAY_LONG) {
-            int s = a->ls[V_QUEUE].sel;
-            if (a->view == V_QUEUE && s >= a->qn) break;
+            int s = a->ls[V_QUEUE].sel - QROW_SONG;
+            if (a->view == V_QUEUE && (s < 0 || s >= a->qn)) break;
             if (a->view == V_QUEUE && s != a->qpos) { q_remove(a, s); q_topup(a); }
             else open_sheet(a, SH_TRACK, focused_track(a));
         }
@@ -3993,6 +4028,7 @@ app *app_create(const char *pack_dir, const char *plays_path)
     if (brain_open(pack_dir, plays_path) != 0) { plat_log("brain: pack open failed"); return NULL; }
     a->L = lib_open(brain_pack());
     plat_log("coda: %u tracks, autoplay engine v%d", (unsigned)lib_n(a->L), brain_engine());
+    plat_repeat_one(0);                  /* Repeat starts off (a saved config.cfg may have kept it) */
     a->tracks = plat_alloc(sizeof(uint32_t) * TRACKS_MAX);
     crates_open(&a->cr[CK_EXPLORE], "explore.bin");
     crates_open(&a->cr[CK_OST], "osts.bin");

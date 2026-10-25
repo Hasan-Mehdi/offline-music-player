@@ -47,6 +47,7 @@ void plat_queue_add(uint32_t idx, int next);  /* next: right after the current t
 int plat_queue_remove(int pos);               /* 0 ok, -1 not supported here */
 int plat_queue_read(uint32_t *idx, int cap, int *pos);   /* the player's queue (app start) */
 void plat_jump(int pos);                      /* play queue position pos from the start */
+void plat_repeat_one(int on);                 /* the song plays again when it ends (Next still moves on) */
 void plat_stop(void);
 void plat_toggle(void);
 void plat_screen_off(void);        /* the backlight off now; any button brings it back */

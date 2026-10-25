@@ -78,6 +78,8 @@ static int px_text(app *a, gfx *g, int x, int yb, const char *s, px16 c, int max
     return pf_text(g, &PF_PIXEL11, x, yb, s, c, 2);
 }
 
+static int px_mono = F_MONO10;          /* the figures' font (Diorama's status plate: F_MONO12) */
+
 /* a battery on the grid, in the given ink; returns the left edge of what it drew */
 static int px_battery(app *a, gfx *g, int x_right, int yb, px16 ink)
 {
@@ -94,16 +96,16 @@ static int px_battery(app *a, gfx *g, int x_right, int yb, px16 ink)
     ck_rect(g, c0 + 1, r0 + 1, c0 + 1 + fill, r0 + 3, chg ? charge_ink(chg) : pct <= 15 ? RP.red : ink);
     char s[8];
     snprintf(s, sizeof s, "%d%%", pct);
-    txt_right(a, g, F_MONO10, x_right - 22, yb, s, chg ? charge_ink(chg) : ink);
+    txt_right(a, g, px_mono, x_right - 22, yb, s, chg ? charge_ink(chg) : ink);
     /* the earbuds, left of it: headphones in pixels and the emptier bud's level */
     int buds = buds_level(a);
-    if (buds < 0) return x_right - 22 - text_w(F(a, F_MONO10), s, 0);
+    if (buds < 0) return x_right - 22 - text_w(F(a, px_mono), s, 0);
     char b[8];
     snprintf(b, sizeof b, "%d%%", buds);
-    int xr = x_right - 22 - text_w(F(a, F_MONO10), s, 0) - 10;
+    int xr = x_right - 22 - text_w(F(a, px_mono), s, 0) - 10;
     px16 c = buds <= 15 ? RP.red : ink;
-    txt_right(a, g, F_MONO10, xr, yb, b, c);
-    int hc = (xr - text_w(F(a, F_MONO10), b, 0) - 4) / 2 - 6, hr = yb / 2 - 5;
+    txt_right(a, g, px_mono, xr, yb, b, c);
+    int hc = (xr - text_w(F(a, px_mono), b, 0) - 4) / 2 - 6, hr = yb / 2 - 5;
     ck_rect(g, hc + 1, hr, hc + 5, hr + 1, c);                  /* the band */
     ck_rect(g, hc, hr + 1, hc + 1, hr + 3, c);
     ck_rect(g, hc + 5, hr + 1, hc + 6, hr + 3, c);
@@ -119,7 +121,7 @@ static void px_time(app *a, gfx *g, int x_right, int yb, px16 ink)
     char s[8];
     plat_clock(&h, &m);
     snprintf(s, sizeof s, "%02d:%02d", h, m);
-    txt_right(a, g, F_MONO10, x_right, yb, s, ink);
+    txt_right(a, g, px_mono, x_right, yb, s, ink);
 }
 
 /* ------------------------------------------------------------------ page, header, rows */

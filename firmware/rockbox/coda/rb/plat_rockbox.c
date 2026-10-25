@@ -184,6 +184,55 @@ int plat_set_clock(int year, int month, int day, int hour, int minute)
 #endif
 }
 
+/* The PC's time, left on the card: scripts/h2_clock.py writes /.coda/clock.txt ("YYYY-MM-DD
+ * HH:MM:SS", local) and keeps it fresh while the card is in the PC. Taken once at power-on,
+ * then the note is gone; the card's way here (eject, into the H2, power on) counts as
+ * CLOCK_CARRY_S. The RTC had run ~13 min fast by 10-25 with nothing to set it. A note more
+ * than 45 min off the clock is stale (the card sat out a while) and is left alone. */
+#define CLOCK_CARRY_S 40
+static void clock_from_pc(void)
+{
+#ifdef CODA_OS
+    char b[40];
+    int fd = rb->open(CODA_DIR "/clock.txt", O_RDONLY);
+    if (fd < 0) return;
+    int n = rb->read(fd, b, sizeof b - 1);
+    rb->close(fd);
+    rb->remove(CODA_DIR "/clock.txt");
+    if (n < 19) return;
+    b[n] = 0;
+    int v[6], k = 0;
+    for (const char *q = b; *q && k < 6; ) {
+        if (*q < '0' || *q > '9') { q++; continue; }
+        int x = 0;
+        while (*q >= '0' && *q <= '9') x = x * 10 + (*q++ - '0');
+        v[k++] = x;
+    }
+    if (k < 6 || v[0] < 2024 || v[1] < 1 || v[1] > 12 || v[2] < 1 || v[2] > 31 || v[3] > 23 || v[4] > 59 || v[5] > 59)
+        return;
+    struct tm t;
+    memset(&t, 0, sizeof t);
+    t.tm_year = v[0] - 1900; t.tm_mon = v[1] - 1; t.tm_mday = v[2];
+    t.tm_hour = v[3]; t.tm_min = v[4]; t.tm_sec = v[5];
+    time_t pc = rb->mktime(&t) + CLOCK_CARRY_S, now = rb->mktime(rb->get_time());
+    long off = (long)(now - pc);
+    char was[24];
+    rb->strlcpy(was, clock_str(), sizeof was);
+    if ((off > 45 * 60 || off < -45 * 60) && rb->get_time()->tm_year + 1900 >= 2026) {
+        plat_log("clock: the PC's note (%s) is %ld s from the clock (%s): stale, left alone", b, off, was);
+        return;
+    }
+    extern int set_time(const struct tm *tm);
+    extern void set_day_of_week(struct tm *tm);
+    struct tm nt;
+    rb->gmtime_r(&pc, &nt);
+    set_day_of_week(&nt);
+    int ok = set_time(&nt) == 0;
+    plat_log("clock: from the PC's note, %ld s %s, set %s (it read %s)", off < 0 ? -off : off,
+             off >= 0 ? "fast" : "slow", ok ? clock_str() : "FAILED", was);
+#endif
+}
+
 void plat_log(const char *fmt, ...)
 {
     char buf[200];
@@ -366,6 +415,16 @@ int plat_queue_remove(int pos)
 #endif
 }
 
+/* Rockbox's own repeat-one: the next song buffered is this one again, gapless; a manual
+ * skip still moves on (playlist_next). Reloaded so what's already buffered is replaced */
+void plat_repeat_one(int on)
+{
+    int m = on ? REPEAT_ONE : REPEAT_OFF;
+    if (rb->global_settings->repeat_mode == m) return;
+    rb->global_settings->repeat_mode = m;
+    if (rb->audio_status() & AUDIO_STATUS_PLAY) rb->audio_flush_and_reload_tracks();
+}
+
 int plat_queue_read(uint32_t *idx, int cap, int *pos)
 {
     int n = rb->playlist_amount();
@@ -479,6 +538,7 @@ static int sfx_playing(void)
 }
 
 static int door_skin(int skin) { return skin == 1 || skin == 7; }   /* Room, Diorama: the door */
+#define DOOR_BT_LEAD_MS 220     /* SBC to the earbuds and their buffer: how late a sound lands there */
 int plat_input_pending(void) { return rb->button_queue_count() > 0; }
 
 /* 12 log-spaced Goertzel bands over the PCM chunk being played (integer only) */
@@ -1559,10 +1619,25 @@ void coda_os_shutdown(int why)
     /* your crate (the covers come off the card on the first frame, before the clock starts) */
     if (A) app_draw_off(A, &g, 0, off_from, 0);
     int door = A && door_skin(app_skin(A));
-    if (door) { sfx_load("door_close.pcm"); sfx_play(); }
-    uint32_t t0 = plat_ms();
+    uint32_t lead = 0;
+    if (door) {
+        sfx_load("door_close.pcm");
+        sfx_play();
+        /* over Bluetooth the sound is heard late: the stream may have to start first, then
+         * the earbuds' own buffer. The door waits for it (the user, 10-25: the slam came after
+         * the door had shut) */
+        plat_bt b;
+        plat_bt_status(&b);
+        if (b.radio == BTR_ON && b.link >= BTL_CONNECTED) {
+            for (uint32_t w0 = plat_ms(); b.link != BTL_STREAMING && plat_ms() - w0 < 600; plat_bt_status(&b))
+                rb->sleep(1);
+            lead = DOOR_BT_LEAD_MS;
+        }
+    }
+    uint32_t t0 = plat_ms() + lead;
     for (;;) {
-        uint32_t t = plat_ms() - t0;
+        int32_t d = (int32_t)(plat_ms() - t0);
+        uint32_t t = d < 0 ? 0 : (uint32_t)d;
         if (t > BOOT_OFF_MS) t = BOOT_OFF_MS;
         if (A) app_draw_off(A, &g, t ? t : 1, off_from, 0);
         else boot_off_draw(&g, t, off_from, 0);
@@ -1597,6 +1672,7 @@ void coda_os_run(const struct plugin_api *api)
 {
     use_api(api);
     plat_log("os: run, clock %s", clock_str());
+    clock_from_pc();
     card_ready = true;
 #ifdef CODA_PMU
     {   /* the status light to the charger; the brightness where the screen will find it next power-on */

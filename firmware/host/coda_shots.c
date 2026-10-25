@@ -278,6 +278,35 @@ int main(int argc, char **argv)
         printf("ok -> %s\n", out_dir);
         return 0;
     }
+    if (getenv("SHOTS_QCTL")) {                        /* 10-25: the Queue's Shuffle and Repeat song; the sheet's Dislike */
+        char nm[64];
+        run(1500);
+        app_open(A, V_OST); top(); key(K_SCROLL, 6); key(K_PLAY, 0); top();
+        key(K_PLAY, 0); run(2000);                     /* a soundtrack in album order */
+        for (int k = 0; k < 2; k++) {
+            app_set_skin(A, k);
+            app_open(A, V_QUEUE); run(700);
+            snprintf(nm, sizeof nm, "q_open_s%d", k); shot(nm);
+            top(); run(500);
+            snprintf(nm, sizeof nm, "q_shuffle_s%d", k); shot(nm);
+            key(K_PLAY, 0); run(600);
+            snprintf(nm, sizeof nm, "q_shuffled_s%d", k); shot(nm);
+            key(K_SCROLL, 1); key(K_PLAY, 0); run(600);
+            snprintf(nm, sizeof nm, "q_repeat_s%d", k); shot(nm);
+            key(K_SCROLL, 2); key(K_MENU, 0); run(700);
+            snprintf(nm, sizeof nm, "q_sheet_s%d", k); shot(nm);
+            key(K_BACK, 0); run(300);
+            top(); key(K_SCROLL, 1); key(K_PLAY, 0); run(300);   /* Repeat off again */
+        }
+        /* Repeat on: the song comes round again instead of the next */
+        app_open(A, V_QUEUE); top(); key(K_SCROLL, 1); key(K_PLAY, 0); run(300);
+        plat_play st0; plat_player(&st0);
+        run(st0.length_ms - st0.elapsed_ms + 3000);
+        plat_play st1; plat_player(&st1);
+        printf("repeat: %u -> %u (%u ms in)\n", (unsigned)st0.idx, (unsigned)st1.idx, (unsigned)st1.elapsed_ms);
+        printf("ok -> %s\n", out_dir);
+        return 0;
+    }
     if (getenv("SHOTS_KEYS")) {                        /* the shortcuts list and Menu on a queue song */
         char nm[64];
         run(1500);
