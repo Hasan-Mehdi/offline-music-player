@@ -46,6 +46,35 @@ static void draw_hub(gfx *g, const palette *p, const wheel_geom *w, const wheel_
     g_disc(g, cxq, cyq, (int)(2.4f * u * 16), p->paper);
 }
 
+/* Each pixel's distance from the centre (Q4) and turn from the pointer, for the geometry in
+ * use: the same every frame, so worked out once. (2026-10-25: on the H2's MIPS the isqrt and
+ * atan2 per pixel were most of a frame, and the wheel lagged behind a quick turn.) */
+#define PC_MAX (320 * 172)
+#define PC_OUT 0xFFFF
+static uint16_t pc_r[PC_MAX], pc_rel[PC_MAX];
+static const wheel_geom *pc_w;
+static int pc_x0, pc_y0, pc_x1, pc_y1;
+
+static int polar_cache(const wheel_geom *w, int x0, int y0, int x1, int y1, int32_t lo2, int32_t hi2)
+{
+    if (pc_w == w && pc_x0 == x0 && pc_y0 == y0 && pc_x1 == x1 && pc_y1 == y1) return 1;
+    if ((x1 - x0) * (y1 - y0) > PC_MAX) return 0;          /* a box this big: per pixel, as before */
+    const int cxq = w->cx * 16, cyq = w->cy * 16;
+    const uint16_t base_bin = (uint16_t)FX_DEG(w->base_deg < 0 ? w->base_deg + 360 : w->base_deg);
+    int k = 0;
+    for (int y = y0; y < y1; y++) {
+        int32_t dy = y * 16 + 8 - cyq;
+        for (int x = x0; x < x1; x++, k++) {
+            int32_t dx = x * 16 + 8 - cxq, d2 = dx * dx + dy * dy;
+            if (d2 < lo2 || d2 > hi2) { pc_r[k] = PC_OUT; continue; }
+            pc_r[k] = (uint16_t)fx_isqrt((uint32_t)d2);
+            pc_rel[k] = (uint16_t)(fx_atan2(dy, dx) - base_bin);
+        }
+    }
+    pc_w = w; pc_x0 = x0; pc_y0 = y0; pc_x1 = x1; pc_y1 = y1;
+    return 1;
+}
+
 void wheel_draw(gfx *g, const palette *p, const wheel_geom *w, const wheel_frame *f)
 {
     const float k = w->r2 / 300.0f;
@@ -80,14 +109,23 @@ void wheel_draw(gfx *g, const palette *p, const wheel_geom *w, const wheel_frame
     if (y1 > g->cy1) y1 = g->cy1;
     const int32_t lo2 = (r1q - 32) * (r1q - 32), hi2 = (r2q + 32) * (r2q + 32);
 
+    int cached = polar_cache(w, x0, y0, x1, y1, lo2, hi2), pk = 0;
     for (int y = y0; y < y1; y++) {
         int32_t dy = y * 16 + 8 - cyq;
         px16 *row = g->px + y * g->stride;
-        for (int x = x0; x < x1; x++) {
-            int32_t dx = x * 16 + 8 - cxq, d2 = dx * dx + dy * dy;
-            if (d2 < lo2 || d2 > hi2) continue;
-            int32_t r = (int32_t)fx_isqrt((uint32_t)d2);
-            int16_t rel = (int16_t)(fx_atan2(dy, dx) - base_bin);
+        for (int x = x0; x < x1; x++, pk++) {
+            int32_t dx = x * 16 + 8 - cxq, r;
+            int16_t rel;
+            if (cached) {
+                if (pc_r[pk] == PC_OUT) continue;
+                r = pc_r[pk];
+                rel = (int16_t)pc_rel[pk];
+            } else {
+                int32_t d2 = dx * dx + dy * dy;
+                if (d2 < lo2 || d2 > hi2) continue;
+                r = (int32_t)fx_isqrt((uint32_t)d2);
+                rel = (int16_t)(fx_atan2(dy, dx) - base_bin);
+            }
             int32_t t = rel * 12 + frac_q16;
             int dd = floor_div65536(t + 32768);
             if (dd < -5 || dd > 5 || !f->show[dd + 5]) continue;

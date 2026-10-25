@@ -1005,7 +1005,7 @@ static int ui_loop(void)
     g_init(&g, (px16 *)fb, LCD_W, LCD_H, LCD_W);
     rb->lcd_set_viewport(NULL);
     bool dark = false, press_dark = false;
-    long repush_at = 0;
+    long repush_at = 0, drain_until = 0;
     app_force_redraw(A);
     press_btn = 0;
     combo_tick = 0;
@@ -1097,6 +1097,14 @@ static int ui_loop(void)
             /* a press, a turn: awake (a tap on the earbuds isn't one on the player) */
             if (!(btn & (BUTTON_REL | SYS_EVENT | BUTTON_MULTIMEDIA))) dark_forced = false;
         }
+        /* more queued (a quick turn): take it all, then draw once -- a frame costs ~25 ms
+         * here, and drawing every detent left the screen behind the hand (the user,
+         * 2026-10-25: the Wheel was laggy). At most 60 ms without a frame. */
+        if (btn != BUTTON_NONE && rb->button_queue_count() > 0) {
+            if (!drain_until) drain_until = *rb->current_tick + HZ * 6 / 100;
+            if (TIME_BEFORE(*rb->current_tick, drain_until)) continue;
+        }
+        drain_until = 0;
         int need = app_tick(A, plat_ms());
         bool lit = rb->is_backlight_on(true) && !dark_forced;
         int ast = rb->audio_status();

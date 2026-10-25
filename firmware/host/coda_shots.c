@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "app.h"
 #include "boot.h"
@@ -124,6 +125,27 @@ int main(int argc, char **argv)
     /* wheel: open it, play the focused (most recent) track, let it run a while */
     app_open(A, V_WHEEL);
     key(K_PLAY, 0);
+    if (getenv("SHOTS_BENCH")) {                       /* 10-25: what a Wheel frame costs, by part (host, relative) */
+        app_set_skin(A, atoi(getenv("SHOTS_BENCH")));
+        run(1500);
+        uint32_t n = brain_n();
+        for (int k = 0; k < 12; k++) { app_play(A, (uint32_t)((k * 2654435761u) % n)); run(32000); }
+        app_open(A, V_WHEEL); run(1500);
+        const int N = 200;
+        clock_t c0 = clock();
+        for (int i = 0; i < N; i++) { app_event(A, (ui_ev){ K_SCROLL, (i / 6) % 2 ? -1 : 1 }); app_tick(A, plat_ms()); app_draw(A, &G); plat_host_advance(16); }
+        clock_t c1 = clock();
+        for (int i = 0; i < N; i++) app_draw(A, &G);
+        clock_t c2 = clock();
+        app_open(A, V_MENU); run(900);
+        clock_t c3 = clock();
+        for (int i = 0; i < N; i++) app_draw(A, &G);
+        clock_t c4 = clock();
+        printf("wheel, turning: %.2f ms/frame\nwheel, still: %.2f ms/frame\nhome: %.2f ms/frame\n",
+               1000.0 * (c1 - c0) / CLOCKS_PER_SEC / N, 1000.0 * (c2 - c1) / CLOCKS_PER_SEC / N,
+               1000.0 * (c4 - c3) / CLOCKS_PER_SEC / N);
+        return 0;
+    }
     if (getenv("SHOTS_SAK")) {                         /* 10-25: Sakurai redone: the home round, its pages, night */
         static const uint8_t kef[6] = { 0x04, 0x52, 0xc7, 0x77, 0x88, 0x99 };
         char nm[64];

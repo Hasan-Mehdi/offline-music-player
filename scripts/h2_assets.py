@@ -12,8 +12,9 @@ r"""Build the Coda-on-H2 app data that sits next to the device pack on the card 
   art.idx             u32 per pack track -> art slot (0xFFFFFFFF = no cover)
   art_<s|m|l>_<n>.bin slot-indexed square covers, RGB565 little-endian, ordered-dithered:
                       32px (list rows), 112px (wheel wedge texture), 168px (now playing).
-                      Sharded below 2GB (Rockbox off_t is a signed 32-bit long):
-                      shard n holds slots [n*cap, (n+1)*cap), cap = 2e9 // record bytes.
+                      Sharded into 64 MB files (short cluster chains to seek on the H2):
+                      shard n holds slots [n*cap, (n+1)*cap), cap = 64e6 // record bytes
+                      (art_shard.txt: SHARD_BYTES; 2e9 before 2026-10-25).
   artists.bin         u32 per artist: first pack index of each run of equal artist_off
                       (pack order is artist,title), so the device needn't scan tracks.bin
   plays.omp           the PC play log in the device's OMP1 format (firmware/core/omp_playlog.h)
@@ -83,7 +84,9 @@ SS = 4
 
 ART_SIZES = {"s": 32, "m": 112, "l": 168}
 NO_SLOT = 0xFFFFFFFF
-SHARD_BYTES = 2_000_000_000
+# 64 MB files: Rockbox seeks by walking a file's cluster chain (from the start, going back), and
+# a 2 GB file's walk per cover made the H2's Wheel lag (2026-10-25). art_shard.txt tells the H2.
+SHARD_BYTES = 64_000_000
 
 
 def shard_cap(px):
@@ -295,6 +298,7 @@ def build_art(out_dir, vids, limit_to=None, workers=None):
     for f in files.values():
         f.close()
     (out_dir / "art.idx").write_bytes(slots.tobytes())
+    (out_dir / "art_shard.txt").write_text(str(SHARD_BYTES))
     print(f"  art: {slot} covers of {len(vids)} tracks ({time.time() - t0:.0f}s)")
     return {"covers": int(slot), "sizes": ART_SIZES,
             "shard_cap": {k: shard_cap(px) for k, px in ART_SIZES.items()}}

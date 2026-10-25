@@ -63,8 +63,8 @@ struct app {
     /* wheel */
     uint32_t pool[POOL_N];
     int n_pool, target, layout_b, spun;
-    float s;
-    uint32_t spin_ms;
+    float s, spin_rate;                   /* spin_rate: detents lately, decaying (a quick turn goes further) */
+    uint32_t spin_ms, spin_t;
     /* textures */
     tex_slot ts[NT_S], tm[NT_M], tl[NT_L];
     uint32_t tex_clock;
@@ -274,6 +274,16 @@ static const px16 *tex_get(app *a, uint32_t idx, int size)
     t->used = a->tex_clock;
     t->ok = lib_art(a->L, idx, size, t->px) == 0;
     return t->ok ? t->px : NULL;
+}
+
+/* the cover if it's already loaded, else NULL (nothing read from the card) */
+static const px16 *tex_cached(app *a, uint32_t idx, int size)
+{
+    tex_slot *slots = size == ART_S ? a->ts : size == ART_M ? a->tm : a->tl;
+    int n = size == ART_S ? NT_S : size == ART_M ? NT_M : NT_L;
+    for (int i = 0; i < n; i++)
+        if (slots[i].px && slots[i].idx == idx) { slots[i].used = ++a->tex_clock; return slots[i].ok ? slots[i].px : NULL; }
+    return NULL;
 }
 
 static void cover(app *a, gfx *g, uint32_t idx, int size, int x, int y, int px)
@@ -1432,12 +1442,18 @@ static void wheel_frame_fill(app *a, wheel_frame *f, int *focused)
     f->frac = a->s - b0;
     f->settled = fabsf(a->s - a->target) < 0.02f;
     int n = a->n_pool;
-    /* a history, not a loop: newest first, nothing before the start or past the end */
-    for (int dd = -5; dd <= 5; dd++) {
-        int i = b0 + dd;
+    /* a history, not a loop: newest first, nothing before the start or past the end. Covers
+     * come off the card a few a frame while it turns, the nearest first (the rest fill in as
+     * it slows), so a quick turn isn't held up by reading eleven of them */
+    int budget = fabsf(a->target - a->s) > 1.2f ? 2 : 11;
+    for (int j = 0; j <= 10; j++) {
+        int dd = j & 1 ? (j + 1) / 2 : -(j / 2), i = b0 + dd;
         if (i < 0 || i >= n) continue;
         f->show[dd + 5] = 1;
-        f->tex[dd + 5] = tex_get(a, pool_song(a, i), ART_M);
+        uint32_t song = pool_song(a, i);
+        const px16 *t = tex_cached(a, song, ART_M);
+        if (!t && budget > 0) { budget--; t = tex_get(a, song, ART_M); }
+        f->tex[dd + 5] = t;
     }
     *focused = n ? fx_clamp(b0, 0, n - 1) : -1;
     if (*focused >= 0) f->label = tex_get(a, pool_song(a, *focused), ART_M);
@@ -3498,7 +3514,13 @@ static void app_event_in(app *a, ui_ev e)
         break;
     case V_WHEEL:
         if (e.k == K_SCROLL && a->n_pool) {
-            int to = fx_clamp(a->target + e.d, 0, a->n_pool - 1);
+            /* a quick turn goes further: past ~25 detents a second, two songs a detent, past
+             * ~45, four (the user, 2026-10-25: scrolling the Wheel was slow) */
+            uint32_t t = plat_ms();
+            a->spin_rate = a->spin_rate * expf(-(float)(t - a->spin_t) / 160.0f) + 1;
+            a->spin_t = t;
+            int step = a->spin_rate > 7.0f ? 4 : a->spin_rate > 4.0f ? 2 : 1;
+            int to = fx_clamp(a->target + e.d * step, 0, a->n_pool - 1);
             if (to == a->target) break;                /* the start (newest) or the end */
             a->target = to;
             a->spun = 1;
@@ -3684,6 +3706,8 @@ static void peek_tick(app *a)
     if (!a->peek_on || a->view != V_WHEEL || !a->spun || !a->n_pool || wheel_moving(a) ||
         a->now_ms - a->spin_ms < PEEK_AFTER_MS || plat_input_pending())
         return;
+    if (a->cur_valid && a->ps.active && a->ps.playing) return;   /* a song's on: previews wait for a pause
+                                                                 * (the user, 2026-10-25) */
     uint32_t f = pool_song(a, mod(a->target, a->n_pool));
     if (f == LIB_NONE || (a->cur_valid && f == a->cur)) return;   /* already the playing song */
     a->spun = 0;                                   /* one preview per landing */
