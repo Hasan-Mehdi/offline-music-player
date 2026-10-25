@@ -21,9 +21,11 @@ static px16 cat_col(char ch)
     case 'b': return C565(0x9a, 0x7b, 0x5c);           /* the warm flanks */
     case 't': return C565(0xc0, 0x9b, 0x72);
     case 'g': return C565(0xa3, 0x9a, 0x8f);
+    case 'c': return C565(0xa8, 0x84, 0x62);           /* the warm round his eyes */
+    case 'f': return C565(0xb3, 0xa2, 0x8c);           /* long fur's light ends: ear tufts, cheeks, belly */
     case 'W': return C565(0xf3, 0xef, 0xe6);           /* bib, muzzle, mitts */
     case 'w': return C565(0xd3, 0xcb, 0xbf);
-    case 'e': return C565(0xa9, 0xc4, 0x6c);           /* green eyes */
+    case 'e': return C565(0xb6, 0xcf, 0x86);           /* pale green eyes */
     case 'k': return C565(0x1d, 0x17, 0x12);
     case 'n': return C565(0xd0, 0x8f, 0x84);           /* pink nose */
     case 'p': return C565(0xb9, 0x88, 0x77);
@@ -32,35 +34,38 @@ static px16 cat_col(char ch)
     }
 }
 
-/* lying down, facing right; the bottom row sits on whatever he's on */
+/* lying down, facing right; the bottom row sits on whatever he's on. Long-haired: tufts along
+ * his back, a fringe under his belly, the white ruff at his front (2026-10-22, from his photos) */
 static const char *const CAT_BODY[11] = {
-    "..........o..oooooooo.o......",
+    ".........f.o.oofoooofoo.f....",
     "........ooodddmDmmDmmdddoo...",
     "......oodmmDmmmDmmmDmmmmddoo.",
     ".....odmmmDmmmmDmmmmDmmmmmmdo",
     "....odmmmDmmmmmDmmmmmmmmmmmwo",
     "...odmmmmmmmmmmmmmmmmmmmmmwWo",
-    "..odbmmmmmmmmmmmmmmmmmmmmwWWo",
-    "..odbbbmmmmmmmmmmmmmmmmbwWWWo",
-    ".odWWbbbbbmmmmmmbbbbbbbbwWWWo",
-    ".oWWWWtbbbbbbbbbbbbbbbbbwWWWo",
-    "..oooooooooooooooooooooooooo.",
+    "..odbmmmmmmmmmmmmmmmmmmmwWWWf",
+    "..odbbbmmmmmmmmmmmmmmmmbwWWWf",
+    ".odWWbbbbbmmmmmmbbbbbbbbwWWWf",
+    ".fWWWWtbbbbbbbbbbbbbbbbbwWWWf",
+    "..offofoofooofoooofooofoooof.",
 };
-/* turned to you; E = the eyes, worked out per frame */
+/* turned to you; E = the eyes, worked out per frame. The M on his forehead, warm round the eyes,
+ * a light blaze up from the muzzle, light fur in the ears with tufts at their tips, fluffy
+ * cheeks, the white ruff under his chin */
 static const char *const CAT_HEAD[13] = {
-    "..o..........o..",
+    ".fo..........of.",
     "..odo......odo..",
-    "..opdo....odpo..",
-    "..oppdoooodppo..",
-    ".odmmmDmmDmmmdo.",
-    ".odmmmmDDmmmmdo.",
-    "odmEEmmmmmmEEmdo",
-    "odmEEmmmmmmEEmdo",
-    "otbmmmmWWmmmmbto",
-    "otbbmmWnnWmmbbto",
-    ".otbbWWWWWWbbto.",
-    "..otWWWWWWWWto..",
-    "...owWWWWWWwo...",
+    "..owdo....odwo..",
+    "..owwdoooodwwo..",
+    ".odmDmmDDmmDmdo.",
+    ".odmmDmmmmDmmdo.",
+    "odmEEcmwwmcEEmdo",
+    "odcEEcmWWmcEEcdo",
+    "fdmmcmWWWWmcmmdf",
+    "ftmmWWWnnWWWmmtf",
+    ".ftWWWWWWWWWWtf.",
+    "..fWWWWWWWWWWf..",
+    "..fwWWWWWWWWwf..",
 };
 static const char *const CAT_PAWS[2] = { "oWWWWooWWWWo", "owWWWoowWWWo" };
 #define CAT_W 33                /* body + head, in cells */
@@ -132,12 +137,13 @@ static void cat_draw(gfx *g, int bx, int ly, int mir, const cat_pose *p)
 {
     int top = ly - 11;
     cat_tail(g, (float)(mir ? bx + CAT_W - 3 : bx + 2), (float)(top + 8) + .5f, mir, p);
-    for (int r = 0; r < 11; r++) {
-        int y = top + r - (p->inhale && r <= 4 ? 1 : 0);
-        for (int x = 0; CAT_BODY[r][x]; x++) cat_px(g, bx, mir, x, y, CAT_BODY[r][x]);
-        if (p->inhale && r == 4)
-            for (int x = 0; CAT_BODY[r][x]; x++) cat_px(g, bx, mir, x, top + 4, CAT_BODY[r][x]);
-    }
+    for (int r = 0; r < 11; r++)                       /* breathing in: the middle of his back a cell up,
+                                                        * its third row stretched to fill under it */
+        for (int x = 0; CAT_BODY[r][x]; x++) {
+            int up = p->inhale && r < 3 && x >= 6 && x <= 17;
+            cat_px(g, bx, mir, x, top + r - up, CAT_BODY[r][x]);
+            if (up && r == 2) cat_px(g, bx, mir, x, top + r, CAT_BODY[r][x]);
+        }
     for (int r = 0; r < 2; r++)
         for (int x = 0; CAT_PAWS[r][x]; x++) cat_px(g, bx, mir, 19 + x, top + 9 + r, CAT_PAWS[r][x]);
     int hy = top - 5 + (p->low ? 2 : 0), lx = mir ? -p->lx : p->lx;

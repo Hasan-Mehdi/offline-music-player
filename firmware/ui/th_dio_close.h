@@ -632,98 +632,112 @@ static void dio_pc(app *a, gfx *g, const mtile *tl, int sel)
  * genre; how far in; why it's on; what you know about it (liked, how often you've played it,
  * its tempo, the colour the wall is in for it); what's next. The bezel round it, the power
  * light under it, as on the desk. */
-static void dio_chip(app *a, gfx *g, int *x, int y, const char *s, px16 swatch, px16 swatch2)
+/* a tag on the screen, the parchment ones the things on the desk wear */
+static void dio_chip(app *a, gfx *g, int *x, int y, int x1, const char *s, px16 swatch, px16 swatch2)
 {
     int w = text_w(F(a, F_BODY10), s, 0) + (swatch ? 26 : 14) + (swatch2 ? 9 : 0);
-    if (*x + w > LCD_W - 14) return;                         /* no room left on the row */
-    g_fill(g, *x, y, w, 16, H(0x2b3448));
-    g_fill(g, *x, y, w, 1, H(0x3a4560));
+    if (*x + w > x1) return;                                 /* no room left on the row */
+    g_fill(g, *x, y, w, 16, RP_DAY.walnut_d);
+    g_fill(g, *x + 1, y + 1, w - 2, 14, RP_DAY.parch);
     int tx = *x + 7;
     if (swatch) { g_fill(g, tx, y + 4, 8, 8, swatch); tx += 12; }
     if (swatch2) { g_fill(g, tx - 3, y + 4, 8, 8, swatch2); tx += 9; }
-    txt(a, g, F_BODY10, tx, y + 12, s, H(0xdfe5ef), 0);
-    *x += w + 6;
+    txt(a, g, F_BODY10, tx, y + 12, s, RP_DAY.ink, 0);
+    *x += w + 5;
 }
 
+/* Now playing: the monitor up close. The cover is its wallpaper (dimmed, so the words read)
+ * and, framed on it, the cover itself, sharp -- it's a screen; the words warm beside it, what
+ * you know about the song as the desk's tags, how far in along the screen's foot; under the
+ * monitor the desk, with what's next on it. The user, 2026-10-22: the old one (a terminal's
+ * "> now playing" in green on navy) didn't match the rest of the desk */
 static int dio_now(app *a, gfx *g)
 {
-    const px16 SCR = H(0x1f2636), INK = H(0xf4eee2), SUB = H(0x9aa7bd), ACC = H(0x9fb8dc), GRN = H(0x74b14b);
+    const px16 INK = H(0xf4eee2), SUB = H(0xcdbfa8), DIM = H(0x16120f), BEZ = H(0x232226);
     g_noclip(g);
-    g_fill(g, 0, 0, LCD_W, LCD_H, H(0x141416));                /* the bezel */
-    g_fill(g, 5, 5, LCD_W - 10, LCD_H - 14, SCR);
-    g_fill(g, LCD_W / 2 - 1, LCD_H - 5, 3, 2, RM_RED_);        /* the power light */
+    const int sx0 = 6, sy0 = 6, sx1 = LCD_W - 6, sy1 = 180;          /* the screen */
+    g_fill(g, 0, 0, LCD_W, sy1 + 6, BEZ);                            /* the bezel */
+    g_fill(g, 0, 0, LCD_W, 1, H(0x343338));
     const lib_track *t = a->cur_valid ? lib_get(a->L, a->cur) : NULL;
-    txt(a, g, F_MONO10, 14, 20, !t ? "> nothing on" : a->ps.playing ? "> now playing" : "> paused", GRN, 0);
-    px_battery(a, g, LCD_W - 14, 17, SUB);
     if (!t) {
-        txt(a, g, F_POSTER15, 14, 60, "Nothing on.", INK, T_TRACK(-3));
-        txt(a, g, F_BODY10, 14, 78, "Spin the wheel and press play.", SUB, 0);
-        return 1;
+        g_fill(g, sx0, sy0, sx1 - sx0, sy1 - sy0, DIM);
+        pf_text(g, &PF_PIXEL11, 132, 90, "Coda", INK, 2);
+        txt(a, g, F_BODY10, 98, 112, "Spin the wheel and press play.", SUB, 0);
+    } else {
+        dio_pixcover(a, g, a->cur, ART_M, sx0, sy0, sx1 - sx0, sy1 - sy0, 1, 196, DIM);
+        int tn[2][3];
+        wall_tones(a, a->cur, tn);
+        px16 acc = blend565(C565(tn[0][0], tn[0][1], tn[0][2]), INK, 120);
+        /* the cover, framed */
+        const int cs = 136, cx = 18, cy = 20;
+        g_fill(g, cx - 3, cy - 3, cs + 6, cs + 6, RP_DAY.walnut_d);
+        g_fill(g, cx - 2, cy - 2, cs + 4, cs + 4, INK);
+        dio_pixcover(a, g, a->cur, ART_L, cx, cy, cs, cs, 1, a->ps.playing ? 0 : 90, DIM);
+        /* the words */
+        const int x0 = cx + cs + 14, x1 = sx1 - 10, w = x1 - x0;
+        uint32_t len = a->ps.length_ms ? a->ps.length_ms : (uint32_t)t->dur * 1000u, at = a->ps.elapsed_ms;
+        int seeking = a->seek_ms && a->now_ms - a->seek_ms < 1500;
+        if (seeking) at = a->seek_to;
+        char e[16], tot[16];
+        mmss(e, sizeof e, at / 1000);
+        mmss(tot, sizeof tot, len / 1000);
+        txt(a, g, F_BODY10, x0, 32, e, seeking ? H(0xeaa22c) : INK, 0);
+        if (a->ps.playing) g_fill(g, x0 + text_w(F(a, F_BODY10), e, 0) + 5, 25, 5, 5, RP_DAY.red);
+        else txt(a, g, F_BODY10, x0 + text_w(F(a, F_BODY10), e, 0) + 6, 32, "paused", SUB, 0);
+        txt_right(a, g, F_BODY10, x1, 32, tot, SUB);
+        static const int fonts[3] = { F_POSTER15, F_BOLD11, F_BODY10 }, maxl[3] = { 3, 4, 6 };
+        char lines[6][TEXT_LINE_MAX];
+        int nl, f = fit_wrap(a, fonts, maxl, 3, t->title, w, lines, &nl);
+        int lh = f == F_POSTER15 ? 17 : f == F_BOLD11 ? 13 : 12, y = 56;
+        for (int k = 0; k < nl; k++) txt(a, g, f, x0, y + lh * k, lines[k], INK, f == F_POSTER15 ? T_TRACK(-3) : 0);
+        y += lh * (nl - 1) + 17;
+        char al[2][TEXT_LINE_MAX];
+        int na = text_wrap(F(a, F_SEMI12), t->artist, w, 2, 0, al);
+        for (int k = 0; k < na; k++) txt(a, g, F_SEMI12, x0, y + 14 * k, al[k], acc, 0);
+        y += 14 * (na - 1) + 16;
+        if (a->why[0] && y < 132) {                             /* why it's on: its first reason (no room for all) */
+            char why[sizeof a->why], wl[2][TEXT_LINE_MAX];
+            snprintf(why, sizeof why, "%s", a->why);
+            char *cm = strstr(why, ", ");
+            if (cm) *cm = 0;
+            if (why[0] >= 'a' && why[0] <= 'z') why[0] = (char)(why[0] - 'a' + 'A');
+            int nw = text_wrap(F(a, F_BODY10), why, w, y < 120 ? 2 : 1, 0, wl);
+            for (int k = 0; k < nw; k++) txt(a, g, F_BODY10, x0, y + 12 * k, wl[k], SUB, 0);
+        }
+        /* what you know about it, as tags along the cover's foot */
+        int x = x0;
+        char s2[48];
+        const int ty = cy + cs - 16;
+        if (brain_is_liked(a->cur)) dio_chip(a, g, &x, ty, x1, "liked", H(0xd8382c), 0);
+        int plays = brain_play_count(a->cur) + brain_ytm_plays(a->cur);
+        if (plays > 0) snprintf(s2, sizeof s2, plays == 1 ? "played once" : "played %d times", plays);
+        else snprintf(s2, sizeof s2, "new to you");
+        dio_chip(a, g, &x, ty, x1, s2, 0, 0);
+        int bpm10 = brain_bpm10(a->cur);
+        if (bpm10 > 300) { snprintf(s2, sizeof s2, "%d BPM", (bpm10 + 5) / 10); dio_chip(a, g, &x, ty, x1, s2, 0, 0); }
+        /* how far in: a line along the screen's foot */
+        int fill = len ? (int)((uint64_t)(sx1 - sx0 - 24) * (at > len ? len : at) / len) : 0;
+        g_fill(g, sx0 + 12, sy1 - 12, sx1 - sx0 - 24, 2, blend565(DIM, INK, 60));
+        g_fill(g, sx0 + 12, sy1 - 12, fill, 2, seeking ? H(0xeaa22c) : INK);
     }
-    /* the cover, and beside it the words, as big as they'll go */
-    const int cs = 112, cx = 14, cy = 28, x0 = cx + cs + 12, w = LCD_W - 14 - x0;
-    g_fill(g, cx - 1, cy - 1, cs + 2, cs + 2, H(0x0e1118));
-    cover(a, g, a->cur, ART_M, cx, cy, cs);
-    static const int fonts[3] = { F_POSTER15, F_BOLD11, F_BODY10 }, maxl[3] = { 3, 5, 7 };
-    char lines[7][TEXT_LINE_MAX];
-    int nl, f = fit_wrap(a, fonts, maxl, 3, t->title, w, lines, &nl);
-    int lh = f == F_POSTER15 ? 17 : f == F_BOLD11 ? 13 : 12, y = cy + (f == F_POSTER15 ? 14 : 11);
-    for (int k = 0; k < nl; k++)
-        txt(a, g, f, x0, y + lh * k, lines[k], INK, f == F_POSTER15 ? T_TRACK(-3) : 0);
-    y += lh * (nl - 1) + 17;
-    char al[2][TEXT_LINE_MAX];
-    int na = text_wrap(F(a, F_SEMI12), t->artist, w, 2, 0, al);
-    for (int k = 0; k < na; k++) txt(a, g, F_SEMI12, x0, y + 14 * k, al[k], ACC, 0);
-    y += 14 * (na - 1) + 14;
-    if (t->genre[0] && y < cy + cs + 4) txt_fit(a, g, F_BODY10, x0, y, t->genre, w, SUB, 0);
-    /* how far in */
-    uint32_t len = a->ps.length_ms ? a->ps.length_ms : (uint32_t)t->dur * 1000u, at = a->ps.elapsed_ms;
-    int seeking = a->seek_ms && a->now_ms - a->seek_ms < 1500;
-    if (seeking) at = a->seek_to;
-    char e[16], tot[16];
-    mmss(e, sizeof e, at / 1000);
-    mmss(tot, sizeof tot, len / 1000);
-    int py = cy + cs + 18, bx0 = 54, bx1 = LCD_W - 54;
-    txt(a, g, F_MONO10, 14, py + 4, e, seeking ? H(0xeaa22c) : INK, 0);
-    txt_right(a, g, F_MONO10, LCD_W - 14, py + 4, tot, SUB);
-    g_fill(g, bx0, py, bx1 - bx0, 3, H(0x39445a));
-    int fill = len ? (int)((uint64_t)(bx1 - bx0) * (at > len ? len : at) / len) : 0;
-    g_fill(g, bx0, py, fill, 3, seeking ? H(0xeaa22c) : GRN);
-    g_fill(g, bx0 + fill - 1, py - 2, 3, 7, INK);
-    /* why it's on */
-    y = py + 22;
-    if (a->why[0]) {
-        char wl[2][TEXT_LINE_MAX];
-        int nw = text_wrap(F(a, F_BODY10), a->why, LCD_W - 28, 2, 0, wl);
-        for (int k = 0; k < nw; k++) txt(a, g, F_BODY10, 14, y + 12 * k, wl[k], SUB, 0);
-        y += 12 * nw + 4;
-    }
-    /* what you know about it, in chips */
-    int x = 14;
-    char s[48];
-    if (brain_is_liked(a->cur)) dio_chip(a, g, &x, y, "liked", H(0xd8382c), 0);
-    int plays = brain_play_count(a->cur) + brain_ytm_plays(a->cur);
-    if (plays > 0) { snprintf(s, sizeof s, plays == 1 ? "played once" : "played %d times", plays); dio_chip(a, g, &x, y, s, 0, 0); }
-    else dio_chip(a, g, &x, y, "new to you", 0, 0);
-    int bpm10 = brain_bpm10(a->cur);
-    if (bpm10 > 300) { snprintf(s, sizeof s, "%d BPM", (bpm10 + 5) / 10); dio_chip(a, g, &x, y, s, 0, 0); }
-    int tn[2][3], from_cover = wall_tones(a, a->cur, tn);    /* the wall's two tones, and where from */
-    if (from_cover) snprintf(s, sizeof s, "the wall: the cover");
-    else snprintf(s, sizeof s, "the wall: %s", VIBE_NAME[vibe_rank(a->cur, NULL)]);
-    dio_chip(a, g, &x, y, s, C565(tn[0][0], tn[0][1], tn[0][2]), C565(tn[1][0], tn[1][1], tn[1][2]));
-    /* what's next, or the notice */
-    int ny = LCD_H - 34;
-    g_fill(g, 5, ny - 6, LCD_W - 10, 1, H(0x2b3448));
-    if (a->notice[0]) { txt_fit(a, g, F_BOLD11, 14, ny + 14, a->notice, LCD_W - 28, INK, 0); return 1; }
+    g_fill(g, LCD_W / 2 - 1, sy1 + 2, 3, 2, RM_RED_);                /* the power light */
+    px_battery(a, g, LCD_W - 14, 17, INK);
+    /* the desk under it: what's next, or the notice */
+    const int dy = sy1 + 6;
+    const px16 bink = RP.cream, bsub = RP.felt_l;
+    ck_material(g, 0, dy / 2, 160, LCD_H / 2, MAT_WOOD, 12, 0);
+    ck_rect(g, 0, dy / 2, 160, dy / 2 + 1, RP.walnut_hi);
+    if (a->notice[0]) { txt_fit(a, g, F_BOLD11, 12, dy + 30, a->notice, LCD_W - 24, bink, 0); return 1; }
     uint32_t nx = a->qpos + 1 < a->qn ? a->q[a->qpos + 1] : LIB_NONE;
     const lib_track *n = nx != LIB_NONE ? lib_get(a->L, nx) : NULL;
     if (n) {
-        cover(a, g, nx, ART_S, 14, ny - 1, 24);
-        txt(a, g, F_MONO10, 46, ny + 9, a->qsrc[a->qpos + 1] == QS_AUTO ? "next, autoplay" : "next", GRN, 0);
-        int nw2 = text_w(F(a, F_MONO10), a->qsrc[a->qpos + 1] == QS_AUTO ? "next, autoplay" : "next", 0);
-        txt_fit(a, g, F_BOLD11, 46 + nw2 + 8, ny + 9, n->title, LCD_W - 60 - nw2 - 8, INK, 0);
-        txt_fit(a, g, F_BODY10, 46, ny + 21, n->artist, LCD_W - 60, SUB, 0);
-    } else txt(a, g, F_BODY10, 14, ny + 14, "Nothing after it yet: autoplay picks one as it ends.", SUB, 0);
+        g_fill(g, 11, dy + 10, 36, 36, RP.walnut_d);
+        cover(a, g, nx, ART_S, 12, dy + 11, 34);
+        const char *lab = a->qsrc[a->qpos + 1] == QS_AUTO ? "next, autoplay" : "next";
+        txt(a, g, F_BODY10, 56, dy + 19, lab, bsub, 0);
+        txt_fit(a, g, F_BOLD11, 56, dy + 32, n->title, LCD_W - 68, bink, 0);
+        txt_fit(a, g, F_BODY10, 56, dy + 44, n->artist, LCD_W - 68, bsub, 0);
+    } else txt(a, g, F_BODY10, 12, dy + 30, "Nothing after it yet: autoplay picks one as it ends.", bsub, 0);
     return 1;
 }
 

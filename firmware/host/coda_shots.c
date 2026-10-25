@@ -124,6 +124,55 @@ int main(int argc, char **argv)
     /* wheel: open it, play the focused (most recent) track, let it run a while */
     app_open(A, V_WHEEL);
     key(K_PLAY, 0);
+    if (getenv("SHOTS_NAP")) {                         /* 10-22: Bubloo napping on the monitor, frame by frame */
+        char nm[64], msg[96];
+        app_set_skin(A, 7);
+        app_set_night(A, 0);
+        app_open(A, V_MENU);
+        top();
+        int found = 0;
+        for (int m = 0; m < 24 * 60 && found < 2; m += 2) {
+            plat_host_set_clock(m / 60, m % 60);
+            run(120);
+            app_pet_status(A, msg, sizeof msg);
+            if (!strstr(msg, "napping on top of the monitor")) continue;
+            run(4000);
+            for (int f = 0; f < 8; f++) { run(250); snprintf(nm, sizeof nm, "nap%d_%d", found, f); shot_raw(nm); }
+            printf("    %02d:%02d %s\n", m / 60, m % 60, msg);
+            found++;
+        }
+        printf("ok -> %s (%d)\n", out_dir, found);
+        return 0;
+    }
+    if (getenv("SHOTS_DIOMON")) {                      /* 10-22: Diorama's monitor (the cover on it) and its page, three songs */
+        char nm[64];
+        app_set_skin(A, 7);
+        plat_host_set_clock(10, 30);
+        for (int s = 0; s < 3; s++) {
+            if (s) { key(K_NEXT, 0); run(800); }
+            app_set_night(A, 0);
+            app_open(A, V_MENU);
+            top();
+            key(K_SCROLL, 1);                          /* the monitor picked */
+            run(2500);
+            snprintf(nm, sizeof nm, "mon_s%d_day", s); shot(nm);
+            app_open(A, V_NOW);
+            run(1200);
+            snprintf(nm, sizeof nm, "now_s%d_day", s); shot(nm);
+            if (s) continue;
+            app_set_night(A, 1);
+            app_open(A, V_MENU);
+            top();
+            key(K_SCROLL, -1);                         /* round to the Bluetooth board's last card */
+            run(1500);
+            shot("mon_s0_night");
+            app_open(A, V_NOW);
+            run(900);
+            shot("now_s0_night");
+        }
+        printf("ok -> %s\n", out_dir);
+        return 0;
+    }
     if (getenv("SHOTS_FIX")) {                         /* 10-15: Explore's lists, the sheet, Next at the end */
         char nm[64];
         static const int SK[2] = { 0, 7 };

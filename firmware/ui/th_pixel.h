@@ -196,25 +196,28 @@ static void px_button(app *a, gfx *g, int x, int y, int w, int h, int sym, const
 static void px_nowbar(app *a, gfx *g)
 {
     const int y0 = BAR_Y;
+    const px16 ink = RP.cream, sub = RP.felt_l;
     ck_material(g, 0, y0 / 2, 160, LCD_H / 2, MAT_WOOD, 5, 0);
-    if (a->notice[0]) { txt_fit(a, g, F_BOLD11, 8, y0 + 18, a->notice, LCD_W - 16, RP.cream, 0); return; }
+    if (a->notice[0]) { txt_fit(a, g, F_BOLD11, 8, y0 + 18, a->notice, LCD_W - 16, ink, 0); return; }
     if (a->peeking) {
         const lib_track *t = lib_get(a->L, a->peek_idx);
         txt(a, g, F_MONO10, 8, y0 + 16, "peeking", RP.key_l, 0);
-        if (t) txt_fit(a, g, F_BOLD11, 62, y0 + 16, t->title, LCD_W - 70, RP.cream, 0);
+        if (t) txt_fit(a, g, F_BOLD11, 62, y0 + 16, t->title, LCD_W - 70, ink, 0);
         return;
     }
-    if (!a->cur_valid) { txt(a, g, F_BODY10, 8, y0 + 18, "Nothing playing. Spin the wheel.", RP.felt_l, 0); return; }
+    if (!a->cur_valid) { txt(a, g, F_BODY10, 8, y0 + 18, "Nothing playing. Spin the wheel.", sub, 0); return; }
     const lib_track *t = lib_get(a->L, a->cur);
     if (a->ps.length_ms) ck_rect(g, 0, y0 / 2, (int)((uint64_t)160 * a->ps.elapsed_ms / a->ps.length_ms), y0 / 2 + 1, RP.key);
-    cover(a, g, a->cur, ART_S, 4, y0 + 3, 24);
+    int tx = 34;
+    if (a->skin == 7) tx = 8;                           /* Diorama: the monitor shows the cover */
+    else cover(a, g, a->cur, ART_S, 4, y0 + 3, 24);
     if (t) {
-        txt_fit(a, g, F_BOLD11, 34, y0 + 14, t->title, 230, RP.cream, 0);
-        txt_fit(a, g, F_BODY10, 34, y0 + 25, t->artist, 230, RP.felt_l, 0);
+        txt_fit(a, g, F_BOLD11, tx, y0 + 14, t->title, LCD_W - 56 - tx, ink, 0);
+        txt_fit(a, g, F_BODY10, tx, y0 + 25, t->artist, LCD_W - 56 - tx, sub, 0);
     }
     char e[16];
     mmss(e, sizeof e, a->ps.elapsed_ms / 1000);
-    txt_right(a, g, F_MONO10, LCD_W - 6, y0 + 14, e, RP.cream);
+    txt_right(a, g, F_MONO10, LCD_W - 6, y0 + 14, e, ink);
 }
 
 /* ------------------------------------------------------------------ panels */

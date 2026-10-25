@@ -253,9 +253,10 @@ static const struct { uint8_t addr[6]; const char *name; int rssi; } bt_world[] 
     { { 0x70, 0xbf, 0x92, 0x44, 0x55, 0x66 }, "Jabra Elite 75t", -64 },
     { { 0x04, 0x52, 0xc7, 0x77, 0x88, 0x99 }, "KEF Mu3", -71 },
     { { 0x00, 0x1b, 0x66, 0xaa, 0xbb, 0xcc }, "Sennheiser Momentum 4", -79 },
+    { { 0x20, 0x02, 0xaf, 0x5c, 0x9b, 0xe9 }, "CAR MULTIMEDIA", -60 },     /* the listener's car (bt.log) */
 };
-#define BT_WORLD 4
-static int bt_radio, bt_link, bt_peer = -1, bt_paired[BT_WORLD] = { 1, 0, 0, 0 };
+#define BT_WORLD 5
+static int bt_radio, bt_link, bt_peer = -1, bt_paired[BT_WORLD] = { 1, 0, 0, 0, 1 };
 static uint32_t bt_t_radio, bt_t_scan = 0xFFFFFFFFu, bt_t_link;
 static char bt_msg[64];
 static unsigned bt_gen, bt_vol_gen;
@@ -278,7 +279,7 @@ static void bt_advance(void)
 
 static int bt_found(int i)
 {
-    static const uint32_t at[BT_WORLD] = { 300, 800, 1900, 3100 };
+    static const uint32_t at[BT_WORLD] = { 300, 800, 1900, 3100, 2500 };
     return bt_paired[i] || bt_t_scan == 0xFFFFFFFEu ||
            (bt_radio == BTR_ON && bt_t_scan != 0xFFFFFFFFu && sim_ms - bt_t_scan >= at[i]);
 }

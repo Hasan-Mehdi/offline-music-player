@@ -30,6 +30,7 @@ static int dio_rack_n;                  /* the Bluetooth board: how many cards, 
 static uint8_t dio_rack_st[RACK_MAX];
 void app_set_plain_scene(app *a, int on) { (void)a; dio_plain = on; }
 
+
 static void dp(int x, int y, px16 c, int id)
 {
     if (x < 0 || x >= DW || y < 0 || y >= DH) return;
@@ -264,8 +265,10 @@ static void dio_desk(void)
     drect(54, 84, 56, 85, H(0x6fb6b0), DO_SEARCH);       /* the teal escape */
     drect(54, 88, 95, 90, RP_DAY.walnut_l, DO_SEARCH);   /* the walnut wrist rest */
     drect(54, 88, 95, 89, H(0x82593c), DO_SEARCH);
-    drect(99, 85, 105, 90, DC_WHITE, DO_NONE);           /* the mouse */
-    drect(99, 85, 105, 86, DC_WHITE2, DO_NONE);
+    /* the mouse: a white dome on the mat, the seam between its buttons, its shadow */
+    static const char *const MOUSE[5] = { "..ggg..", ".gWWWg.", "gWWsWWg", "gWWWWWg", ".hhhhh." };
+    const px16 mc[4] = { H(0xbdbcb7), DC_WHITE, H(0xa3a29d), H(0x87867f) };
+    dmap(98, 85, MOUSE, 5, "gWsh", mc, DO_NONE);
     /* the H2, on the desk: Settings */
     drect(106, 80, 114, 90, H(0xc4c6c8), DO_SETTINGS);
     drect(106, 80, 114, 81, H(0xe2e4e6), DO_SETTINGS);
@@ -279,18 +282,39 @@ static void dio_desk(void)
     drect(2, 81, 11, 82, H(0x3d7259), DO_NONE);
     drect(11, 83, 13, 88, H(0x2f5a46), DO_NONE);
     drect(11, 84, 12, 87, DC_WALL, DO_NONE);
-    /* the headphones on their stand */
-    drect(116, 88, 128, 90, DC_WHITE2, DO_QUEUE);
-    drect(121, 66, 123, 88, DC_WHITE, DO_QUEUE);
-    for (int k = 0; k <= 20; k++) {
-        float q = 3.1416f * (1 + k / 20.0f);
-        dp((int)lrintf(122 + cosf(q) * 7), (int)lrintf(67 + sinf(q) * 6), DC_WHITE, DO_QUEUE);
-        dp((int)lrintf(122 + cosf(q) * 7), (int)lrintf(68 + sinf(q) * 6), DC_WHITE2, DO_QUEUE);
-    }
-    drect(113, 66, 117, 76, DC_WHITE2, DO_QUEUE);
-    drect(127, 66, 131, 76, DC_WHITE2, DO_QUEUE);
-    drect(114, 67, 116, 75, DC_WHITE, DO_QUEUE);
-    drect(128, 67, 130, 75, DC_WHITE, DO_QUEUE);
+    /* the headset (a Fractal Scape, light grey) resting in its low charging dock (the user,
+     * 2026-10-22: no pole): the round band with its grey pad underneath, the sliders, the cups
+     * turned in to each other so you see their grey knit cushions, touching low down, the white
+     * shells outside (2026-10-23: the cups were two upright slabs, "still feels weird") */
+    static const char *const HSET[24] = {
+        "......EEEEEEEE......",
+        "....EEHHHHHHHHEE....",
+        "...EHHHHHHHHHHHHE...",
+        "..EHHHEEEEEEEEHHHE..",
+        ".EHHEEssssssssEEHHE.",
+        ".EHE..EEEEEEEE..EHE.",
+        "EHHE............EHHE",
+        "EHE..............EHE",
+        "EyE..............EyE",
+        "EyE..............EyE",
+        "..EEEE........EEEE..",
+        ".EHHKKE......EKKHHE.",
+        "EHHKKKKE....EKKKKHHE",
+        "EHHKkKKKE..EKKKkKHHE",
+        "EHyKKKkKE..EKkKKKyHE",
+        "EHyKkKKKKEEKKKKkKyHE",
+        "EHHKKKkKKEEKKkKKKHHE",
+        "EHHKKKKKkEEkKKKKKHHE",
+        ".EHHKkKKkEEkKKkKHHE.",
+        "..EHKKKkE..EkKKKHE..",
+        "EEEEEEEEEEEEEEEEEEEE",
+        "EDDDDDDDDDDDDDDDDDDE",
+        "EddDDDDDDDDDDDDDDddE",
+        ".EEEEEEEEEEEEEEEEEE.",
+    };
+    const px16 hsc[8] = { H(0x6f706e), H(0xdcdcd9), H(0xb5b5b1), H(0xcfcfcb), H(0xb9b9b5), H(0xb3b3ae), H(0x9e9e99),
+                          H(0x8f908c) };
+    dmap(112, 64, HSET, 24, "EHsDdKky", hsc, DO_QUEUE);
     /* the Galaxy Buds' case, lid down, on the free end of the desk left of the keyboard: while
      * the buds are in your ears its light says how full they are -- green, amber, red */
     dio_buds_case(15, 83, dio_buds);
@@ -307,47 +331,51 @@ static void dio_desk(void)
 }
 
 /* ------------------------------------------------------------------ the Bluetooth board
- * A cork board on the wall left of the monitor (bare in the photo), a card pinned on it
- * for each paired device, the pin its state: green connected, amber connecting, red not,
- * grey with the radio off, blue for the card that pairs some. Names in dio_rack_text. */
-#define RACK_X0 1
-#define RACK_X1 37
-#define RACK_Y0 31
+ * A cork board on the wall left of the monitor (bare in the photo), a small card pinned on it
+ * for each paired device with what it is drawn on it -- earbuds, a car, headphones; a plus on
+ * the one that pairs some -- the pin its state: green connected, amber connecting, red not,
+ * grey with the radio off. No names (the user, 2026-10-22: "I'll know what they are"); the
+ * picked card's tag and the line under the desk say them. */
+#define RACK_X0 4
+#define RACK_X1 20
+#define RACK_Y0 33
 #define RACK_YMAX 77                     /* the desk's just under it */
+#define RACK_CW 12                       /* a card, cells */
+#define RACK_CH 9
 static int16_t dio_rack_box[RACK_MAX][4];   /* each card (cells), set out by dio_rack_layout */
-static uint8_t dio_rack_nl[RACK_MAX];       /* its name's lines */
+static uint8_t dio_rack_kind[RACK_MAX];     /* what's drawn on it: RI_ */
 static int dio_rack_y1;                     /* the board's foot */
 static void dio_rack_card(int k, int *b) { for (int i = 0; i < 4; i++) b[i] = dio_rack_box[k][i]; }
+enum { RI_PHONES, RI_BUDS, RI_CAR, RI_PAIR };
 
-/* each card as tall as its name (wrapped to two lines when that fits) and, for the one
- * connected or with the radio off, how it is */
+/* what a device is, from its name */
+static int rack_kind(const char *nm)
+{
+    char l[48];
+    size_t i = 0;
+    for (; nm[i] && i < sizeof l - 1; i++) l[i] = (char)(nm[i] >= 'A' && nm[i] <= 'Z' ? nm[i] - 'A' + 'a' : nm[i]);
+    l[i] = 0;
+    static const char *const BUDS[] = { "buds", "pods", "earbud", "wf-", "ear (", "freebuds", "tws" };
+    static const char *const CAR[] = { "car", "multimedia", "toyota", "corolla", "honda", "ford", "sync", "uconnect",
+                                       "mazda", "hyundai", "kia", "nissan", "subaru", "audi", "bmw", "vw ", "auto" };
+    for (size_t k = 0; k < sizeof BUDS / sizeof BUDS[0]; k++) if (strstr(l, BUDS[k])) return RI_BUDS;
+    for (size_t k = 0; k < sizeof CAR / sizeof CAR[0]; k++) if (strstr(l, CAR[k])) return RI_CAR;
+    return RI_PHONES;
+}
+
+/* the cards, one under the next */
 static void dio_rack_layout(app *a)
 {
-    static const int LINE = 6;           /* cells */
-    int nl[RACK_MAX], total = 0;
-    for (int k = 0; k < dio_rack_n; k++) {
-        char nm[48], lines[3][TEXT_LINE_MAX];
-        rack_name(a, k, nm, sizeof nm);
-        nl[k] = text_wrap(F(a, F_SEMI11), nm, 2 * (RACK_X1 - RACK_X0 - 2) - 8, 3, 0, lines) > 1 ? 2 : 1;
-    }
-    for (int pass = 0; pass < 2; pass++) {
-        total = 3;
-        for (int k = 0; k < dio_rack_n; k++) {
-            int st = dio_rack_st[k], says = st != RK_IDLE && st != RK_PAIR;
-            total += (nl[k] + says) * LINE + 5;
-        }
-        if (RACK_Y0 + total <= RACK_YMAX) break;
-        for (int k = 0; k < dio_rack_n; k++) nl[k] = 1;          /* no room: one line each */
-    }
     int y = RACK_Y0 + 3;
     for (int k = 0; k < dio_rack_n; k++) {
-        int st = dio_rack_st[k], says = st != RK_IDLE && st != RK_PAIR, h = (nl[k] + says) * LINE + 2;
-        dio_rack_box[k][0] = RACK_X0 + 1;
-        dio_rack_box[k][2] = RACK_X1 - 1;
+        char nm[48];
+        rack_name(a, k, nm, sizeof nm);
+        dio_rack_kind[k] = (uint8_t)(dio_rack_st[k] == RK_PAIR ? RI_PAIR : rack_kind(nm));
+        dio_rack_box[k][0] = (RACK_X0 + RACK_X1 - RACK_CW) / 2;
+        dio_rack_box[k][2] = dio_rack_box[k][0] + RACK_CW;
         dio_rack_box[k][1] = (int16_t)y;
-        dio_rack_box[k][3] = (int16_t)(y + h);
-        dio_rack_nl[k] = (uint8_t)nl[k];
-        y += h + 3;
+        dio_rack_box[k][3] = (int16_t)(y + RACK_CH);
+        y += RACK_CH + 3;
     }
     dio_rack_y1 = y;
 }
@@ -355,6 +383,14 @@ static void dio_rack_layout(app *a)
 static void dio_rack(void)
 {
     static const uint32_t PIN[] = { 0xc8442c, 0x8a8a86, 0xe0a030, 0x74b14b, 0x74b14b, 0x4a7fd0 };
+    /* what's on each card, 8 x 6 cells: k dark, w white, s silver, b blue glass, r the car's paint */
+    static const char *const ICON[4][6] = {
+        { "..kkkk..", ".k....k.", "k......k", "kk....kk", "kk....kk", "........" },           /* headphones */
+        { ".s....s.", "ssk..kss", "ss....ss", ".s....s.", ".s....s.", ".s....s." },           /* earbuds */
+        { "..rrrr..", ".rbbbbr.", "rrrrrrrr", "rwrrrrwr", ".kk..kk.", "........" },           /* a car */
+        { "...kk...", "...kk...", ".kkkkkk.", ".kkkkkk.", "...kk...", "...kk..." },           /* pair some */
+    };
+    const px16 ic[5] = { H(0x2a2420), H(0xf6f5f1), H(0x6f777f), H(0x9fc3d8), H(0x4a5a78) };
     if (!dio_rack_n) return;
     int y1 = dio_rack_y1;
     drect(RACK_X0 + 1, y1, RACK_X1 + 1, y1 + 1, DC_WALL2, DO_NONE);           /* its shadow */
@@ -371,29 +407,10 @@ static void dio_rack(void)
         drect(b[0] + 1, b[1] + 1, b[2] + 1, b[3] + 1, H(0x7e5532), DO_NONE);   /* the card's shadow */
         drect(b[0], b[1], b[2], b[3], st == RK_OFF ? H(0xd9d3c6) : H(0xf4eee2), id);
         drect(b[0], b[3] - 1, b[2], b[3], H(0xe2dacb), id);
+        dmap(b[0] + 2, b[1] + 2, ICON[dio_rack_kind[k]], 6, "kwsbr", ic, id);
         int px = (b[0] + b[2]) / 2;                                           /* the pin */
         drect(px - 1, b[1] - 1, px + 1, b[1] + 1, H(PIN[st]), id);
         dp(px - 1, b[1] - 1, blend565(H(PIN[st]), H(0xffffff), 120), id);
-    }
-}
-
-/* the cards' names and how each is, over the lit desk (screen pixels) */
-static void dio_rack_text(app *a, gfx *g)
-{
-    static const char *const SAYS[] = { "", "off", "connecting", "connected", "playing", "" };
-    for (int k = 0; k < dio_rack_n; k++) {
-        int b[4], st = dio_rack_st[k];
-        char nm[48], lines[2][TEXT_LINE_MAX];
-        dio_rack_card(k, b);
-        rack_name(a, k, nm, sizeof nm);
-        int cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, x = 2 * b[0] + 4, w = 2 * (b[2] - b[0]) - 8;
-        int n = dio_rack_nl[k] > 1 ? text_wrap(F(a, F_SEMI11), nm, w, 2, 0, lines) : 0, y = 2 * b[1] + 13;
-        px16 ink = dio_lit(H(0x2a2420), cx, cy);
-        if (n > 1) for (int i = 0; i < n; i++, y += 12) txt(a, g, F_SEMI11, x, y, lines[i], ink, 0);
-        else { txt_fit(a, g, F_SEMI11, x, y, nm, w, ink, 0); y += 12; }
-        if (!SAYS[st][0]) continue;
-        px16 c = st == RK_PLAYING || st == RK_ON ? H(0x3f7a2a) : st == RK_CONNECTING ? H(0xa0661a) : H(0x77706a);
-        txt_fit(a, g, F_BODY10, x, y - 1, SAYS[st], w, dio_lit(c, cx, cy), 0);
     }
 }
 
@@ -410,7 +427,7 @@ static void dio_scene(void)
  * Room's Bubloo (th_room.h: CAT_BODY lying down, CAT_HEAD, CAT_PAWS) and, at the same
  * size, sitting, walking, curled up, from behind, mid-leap; tails are drawn, not stored */
 static const char *const DB_SIT[14] = {
-    "....odmmWWWWWWmmdo....", "...odmmWWWWWWWWmmdo...", "..odmmmWWWWWWWWmmmdo..", "..odmDmmWWWWWWmmDmdo..",
+    "...fodmmWWWWWWmmdof...", "..fodmmWWWWWWWWmmdof..", "..odmmmWWWWWWWWmmmdo..", "..odmDmmWWWWWWmmDmdo..",
     ".odmmDmmWWWWWWmmDmmdo.", ".odmmmmmmWWWWmmmmmmdo.", "odbmmmmmmWWWWmmmmmmbdo", "odbmmmmmWWWWWWmmmmmbdo",
     "odbbmmmmWWwwWWmmmmbbdo", "odbbbmmWWWoWWWWmmbbbdo", "odbbbbmWWWoWWWWmbbbbdo", ".odbbbbWWWoWWWWbbbbdo.",
     ".oobbbWWWWoWWWWWbbboo.", "..ooooooooooooooooooo.",
@@ -454,6 +471,19 @@ static void dsp(gfx *g, const char *const *rows, int n, int X, int Y, int W, int
     for (int r = 0; r < n; r++)
         for (int q = 0; rows[r][q]; q++)
             if (rows[r][q] != '.') dio_pt(g, mir ? X + W - 1 - (ox + q) : X + ox + q, Y + oy + r, cat_col(rows[r][q]));
+}
+
+/* breathing in: the middle of his back (columns c0..c1) a cell up, its third row stretched to fill
+ * under it, so the outline stays whole (copying the top row up left a loose row above him) */
+static void dsp_inhale(gfx *g, const char *const *rows, int n, int X, int Y, int W, int mir, int c0, int c1)
+{
+    for (int r = 0; r < n; r++)
+        for (int q = 0; rows[r][q]; q++) {
+            if (rows[r][q] == '.') continue;
+            int x = mir ? X + W - 1 - q : X + q, up = r < 3 && q >= c0 && q <= c1;
+            dio_pt(g, x, Y + r - up, cat_col(rows[r][q]));
+            if (up && r == 2) dio_pt(g, x, Y + r, cat_col(rows[r][q]));
+        }
 }
 
 /* his head (Room's), its eyes and mouth worked out */
@@ -687,10 +717,8 @@ static void dio_cat_draw(gfx *g, const dpose *p)
         int top = by - 10;
         if (p->tail == 1) dtail_hang(g, mir ? X + W - 3.0f : X + 2.0f, top + 8.5f, t, mir, p->swing, p->curl);
         else dtail_flat(g, mir ? X + W - 4.0f : X + 3.0f, by - 1.0f, t, mir, p->swing);
-        for (int r = 0; r < 11; r++) {
-            dsp(g, CAT_BODY + r, 1, X, top + r - (p->inhale && r <= 4 ? 1 : 0), W, 0, 0, mir);
-            if (p->inhale && r == 4) dsp(g, CAT_BODY + r, 1, X, top + 4, W, 0, 0, mir);
-        }
+        if (p->inhale) dsp_inhale(g, CAT_BODY, 11, X, top, W, mir, 6, 17);
+        else dsp(g, CAT_BODY, 11, X, top, W, 0, 0, mir);
         dsp(g, CAT_PAWS, 2, X, top + 9, W, 19, 0, mir);
         dhead_draw(g, X, top - 5, W, CAT_HX, 0, mir, &p->h);
         if (p->zz) dzz(g, mir ? X - 4 : X + W, top - 4, t);
@@ -712,8 +740,8 @@ static void dio_cat_draw(gfx *g, const dpose *p)
         break;
     case DP_CURL:
         W = 29; X = (int)lrintf(p->x) - W / 2;
-        if (p->inhale) dsp(g, DB_CURL + 1, 1, X, by - 12, W, 0, 0, mir);
-        dsp(g, DB_CURL, 12, X, by - 11, W, 0, 0, mir);
+        if (p->inhale) dsp_inhale(g, DB_CURL, 12, X, by - 11, W, mir, 9, 24);
+        else dsp(g, DB_CURL, 12, X, by - 11, W, 0, 0, mir);
         if (p->zz) dzz(g, mir ? X + W : X - 4, by - 15, t);
         break;
     case DP_BACK:
@@ -946,13 +974,16 @@ static void dio_plants(gfx *g, float t, int liked_picked)
         dio_leaf(g, 75 + (k * 5) % 12, 11 + (k * 7) % 8, IVY, 2, 1, 0);
     for (int k = 0; k < 4; k++)                          /* and over the pot's rim */
         dio_leaf(g, 76 + k * 3, 17 + (k & 1), IVY, 2, 0, 0);
+    for (int k = 0; k < 7; k++)                          /* spilling down its front, over the shelf's edge */
+        dio_leaf(g, 75 + (k * 3) % 9, 19 + k * 3 / 2, IVY, 2, 0, 0);
     for (int v = 0; v < 2; v++) {
         int x0 = v ? 81 : 77, y1 = v ? 45 : 49;
         for (int k = 0, y = 25; y < y1; y++, k++) {
             float sway = sinf(t / 1.1f + k * .35f + v * 1.3f) * (k / 18.0f);
             int x = x0 + (int)lrintf(sinf(y * .3f + v * 2) * 1.2f + sway);
             dio_pt(g, x, y, H(0x2b4630));
-            if (k % 3 == 1) dio_leaf(g, (k / 3) % 2 ? x + 1 : x - 2, y, IVY, 2, 0, 0);
+            if (k % 3 == 1 || (k < 9 && k % 3 == 0))     /* thicker at the top, as it comes off the shelf */
+                dio_leaf(g, (k / 3 + k) % 2 ? x + 1 : x - 2, y, IVY, 2, 0, 0);
         }
     }
     /* the pothos: a full bush behind the figures at the shelf's end, and its vines */
@@ -998,17 +1029,14 @@ static void dio_steam(gfx *g, float t)
     }
 }
 
-/* the monitor: the song's bars in a strip under its cover, clear of the words beside it;
- * a cursor when nothing's on */
-static void dio_screen(gfx *g, float t, int playing)
+/* the monitor (the cover is its wallpaper, dio_monitor): how far into the song, a line
+ * along the screen's foot; a cursor when nothing's on */
+static void dio_screen(app *a, gfx *g, float t)
 {
-    uint8_t bands[12];
-    if (playing && plat_spectrum(bands)) {
-        for (int i = 0; i < 12; i++) {
-            int h = 1 + bands[i] * 3 / 256;
-            for (int y = 0; y < h; y++)
-                ck_point(g, 47 + i * 2, 82 - y, y > 1 ? H(0xeaa22c) : y > 0 ? H(0xc9d86a) : H(0x74b14b));
-        }
+    if (a->cur_valid) {
+        uint32_t len = a->ps.length_ms;
+        int x1 = len ? 44 + (int)((uint64_t)73 * (a->ps.elapsed_ms > len ? len : a->ps.elapsed_ms) / len) : 44;
+        for (int x = 44; x < 117; x++) ck_point(g, x, 82, x < x1 ? H(0xf4eee2) : H(0x15171f));
     } else if (dmod(t, 1.06f) < .53f) {
         ck_point(g, 78, 80, H(0xf4eee2));
         ck_point(g, 79, 80, H(0xf4eee2));
@@ -1432,7 +1460,7 @@ static void dio_live(app *a, gfx *g, uint32_t now)
     px_battery(a, g, LCD_W - 8, 12, C565(0x3a, 0x2a, 0x20));    /* over the leaves: the pothos and fern reach them */
     px_time(a, g, 62, 12, C565(0x3a, 0x2a, 0x20));
     dio_steam(g, t);
-    dio_screen(g, t, playing);
+    dio_screen(a, g, t);
     dio_bits(a, g, t, now, playing);
     float bass = 0;
     uint8_t bands[12];
@@ -1473,19 +1501,22 @@ static void dio_boxes(void)
 }
 
 /* the desk, lit, the picked thing outlined */
+
+static px16 dio_cell(int x, int y, int id)
+{
+    px16 c = dio_em[y][x] ? dio_px[y][x] : dio_lit(dio_px[y][x], x, y);
+    if (id && dio_id[y][x] != id && ((x > 0 && dio_id[y][x - 1] == id) || (x < DW - 1 && dio_id[y][x + 1] == id) ||
+                                     (y > 0 && dio_id[y - 1][x] == id) || (y < DH - 1 && dio_id[y + 1][x] == id)))
+        c = RP.cream;
+    return c;
+}
+
 static void dio_paint(gfx *g, int id)
 {
     for (int y = 0; y < DH; y++)
-        for (int x = 0; x < DW; x++) {
-            px16 c = dio_em[y][x] ? dio_px[y][x] : dio_lit(dio_px[y][x], x, y);
-            if (id && dio_id[y][x] != id && ((x > 0 && dio_id[y][x - 1] == id) || (x < DW - 1 && dio_id[y][x + 1] == id) ||
-                                             (y > 0 && dio_id[y - 1][x] == id) || (y < DH - 1 && dio_id[y + 1][x] == id)))
-                c = RP.cream;
-            ck_point(g, x, y, c);
-        }
+        for (int x = 0; x < DW; x++) ck_point(g, x, y, dio_cell(x, y, id));
 }
 
-/* the song on the monitor: its cover, "now playing", the title, the artist */
 /* the biggest of fonts[] (each with its most lines) that shows s whole in w; else the last,
  * its last line cut. The font it chose; lines and *nl filled */
 static int fit_wrap(app *a, const int *fonts, const int *maxl, int nf, const char *s, int w,
@@ -1500,24 +1531,47 @@ static int fit_wrap(app *a, const int *fonts, const int *maxl, int nf, const cha
     return fonts[nf - 1];
 }
 
-/* the monitor on the desk: the cover (its bars under it, dio_screen), "now playing", the
- * title -- bold in two lines, else smaller in three -- and the artist */
-static void dio_monitor(app *a, gfx *g)
+/* a cover filling w x h (its middle, when the shape differs) from the art of `size`, in
+ * bs-px blocks (1 = as sharp as the art goes), each blended k/256 toward `to` */
+static void dio_pixcover(app *a, gfx *g, uint32_t idx, int size, int x, int y, int w, int h, int bs, int k, px16 to)
 {
-    const lib_track *tr = a->cur_valid ? lib_get(a->L, a->cur) : NULL;
-    if (!tr) { pf_text(g, &PF_PIXEL11, 132, 140, "Coda", C565(0xf4, 0xee, 0xe2), 2); return; }
+    const px16 *t = idx == LIB_NONE ? NULL : tex_get(a, idx, size);
+    if (!t) { g_fill(g, x, y, w, h, to); return; }
+    int tw = art_px[size], S = w > h ? w : h;
+    for (int by = 0; by < h; by += bs)
+        for (int bx = 0; bx < w; bx += bs) {
+            int r = 0, gg = 0, b = 0;
+            for (int q = 0; q < 4; q++) {
+                int u = ((bx + (q & 1 ? 3 : 1) * bs / 4) - w / 2) * tw / S + tw / 2;
+                int v = ((by + (q & 2 ? 3 : 1) * bs / 4) - h / 2) * tw / S + tw / 2;
+                u = u < 0 ? 0 : u >= tw ? tw - 1 : u;
+                v = v < 0 ? 0 : v >= tw ? tw - 1 : v;
+                px16 c = t[v * tw + u];
+                r += c >> 11; gg += (c >> 5) & 63; b += c & 31;
+            }
+            px16 avg = (px16)(((r / 4) << 11) | ((gg / 4) << 5) | (b / 4));
+            g_fill(g, x + bx, y + by, bx + bs > w ? w - bx : bs, by + bs > h ? h - by : bs, blend565(avg, to, k));
+        }
+}
+
+/* the monitor on the desk: the cover is its wallpaper, sharp -- it's a screen, the one thing
+ * on the desk that isn't drawn in the desk's cells (the song's words are in the bar under the
+ * desk; how far in, dio_screen). The user, 2026-10-22: the cover beside "> now playing"
+ * didn't match the rest; the art on the PC should be the real, high-quality art */
+static void dio_monitor(app *a, gfx *g, int id)
+{
+    if (!a->cur_valid) { pf_text(g, &PF_PIXEL11, 132, 140, "Coda", C565(0xf4, 0xee, 0xe2), 2); return; }
     if (dio_plain) {                                    /* preview renders: the cover's two tones */
         int tn[2][3];
         wall_tones(a, a->cur, tn);
-        g_fill(g, 92, 108, 50, 25, C565(tn[0][0], tn[0][1], tn[0][2]));
-        g_fill(g, 92, 133, 50, 25, C565(tn[1][0], tn[1][1], tn[1][2]));
-    } else cover(a, g, a->cur, ART_M, 92, 108, 50);
-    txt(a, g, F_MONO10, 150, 116, a->ps.playing ? "> now playing" : "> paused", H(0x74b14b), 0);
-    static const int fonts[2] = { F_BOLD11, F_BODY10 }, maxl[2] = { 2, 3 };
-    char lines[3][TEXT_LINE_MAX];
-    int nl, f = fit_wrap(a, fonts, maxl, 2, tr->title, 80, lines, &nl), lh = f == F_BOLD11 ? 12 : 11, y = 128;
-    for (int k = 0; k < nl; k++) txt(a, g, f, 150, y + lh * k, lines[k], C565(0xf4, 0xee, 0xe2), 0);
-    txt_fit(a, g, F_BODY10, 150, y + lh * nl + 1, tr->artist, 80, H(0x9fb8dc), 0);
+        g_fill(g, 88, 104, 146, 31, C565(tn[0][0], tn[0][1], tn[0][2]));
+        g_fill(g, 88, 135, 146, 31, C565(tn[1][0], tn[1][1], tn[1][2]));
+        return;
+    }
+    dio_pixcover(a, g, a->cur, ART_L, 88, 104, 146, 62, 1, a->ps.playing ? 0 : 110, H(0x15171f));
+    for (int y = 52; y < 83; y++)                       /* what's in front of the screen: the earcup */
+        for (int x = 44; x < 117; x++)
+            if (dio_id[y][x] != DO_NOW || dio_cell(x, y, id) == RP.cream) ck_point(g, x, y, dio_cell(x, y, id));
 }
 
 static void dio_home(app *a, gfx *g)
@@ -1533,9 +1587,9 @@ static void dio_home(app *a, gfx *g)
     dio_scene();
     dio_buds = -1;
     dio_boxes();
-    dio_paint(g, cur < N_MENU ? ID_OF[cur] : DO_RACK0 + cur - N_MENU);
-    dio_monitor(a, g);
-    dio_rack_text(a, g);
+    int pid = cur < N_MENU ? ID_OF[cur] : DO_RACK0 + cur - N_MENU;
+    dio_paint(g, pid);
+    dio_monitor(a, g, pid);
     px_battery(a, g, LCD_W - 8, 12, C565(0x3a, 0x2a, 0x20));     /* the picked thing's tag goes on with him (dio_live) */
     px_time(a, g, 62, 12, C565(0x3a, 0x2a, 0x20));               /* top left, clear of the tags */
     for (int y = 0; y < BAR_Y; y++) memcpy(dio_bg + y * LCD_W, g->px + y * g->stride, LCD_W * 2);
