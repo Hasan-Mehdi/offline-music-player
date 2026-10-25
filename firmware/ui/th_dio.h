@@ -270,13 +270,13 @@ static void dio_desk(void)
     const px16 mc[4] = { H(0xbdbcb7), DC_WHITE, H(0xa3a29d), H(0x87867f) };
     dmap(98, 85, MOUSE, 5, "gWsh", mc, DO_NONE);
     /* the H2, on the desk: Settings */
-    drect(106, 80, 114, 90, H(0xc4c6c8), DO_SETTINGS);
-    drect(106, 80, 114, 81, H(0xe2e4e6), DO_SETTINGS);
+    drect(105, 80, 113, 90, H(0xc4c6c8), DO_SETTINGS);
+    drect(105, 80, 113, 81, H(0xe2e4e6), DO_SETTINGS);
     dio_emit = 1;
-    drect(107, 81, 113, 85, H(0x2b3a52), DO_SETTINGS);
+    drect(106, 81, 112, 85, H(0x2b3a52), DO_SETTINGS);
     dio_emit = 0;
-    ddisc(110, 87.5f, 2.2f, H(0x8f9194), DO_SETTINGS);
-    dp(110, 87, H(0xc4c6c8), DO_SETTINGS);
+    ddisc(109, 87.5f, 2.2f, H(0x8f9194), DO_SETTINGS);
+    dp(109, 87, H(0xc4c6c8), DO_SETTINGS);
     /* a mug */
     drect(2, 81, 11, 90, H(0x2f5a46), DO_NONE);
     drect(2, 81, 11, 82, H(0x3d7259), DO_NONE);
@@ -314,7 +314,10 @@ static void dio_desk(void)
     };
     const px16 hsc[8] = { H(0x6f706e), H(0xdcdcd9), H(0xb5b5b1), H(0xcfcfcb), H(0xb9b9b5), H(0xb3b3ae), H(0x9e9e99),
                           H(0x8f908c) };
-    dmap(112, 64, HSET, 24, "EHsDdKky", hsc, DO_QUEUE);
+    /* standing on the mat beside the H2, not over it, its shadow under the dock (the user,
+     * 10-25: it overlapped the H2 and looked like it was floating) */
+    dmap(113, 66, HSET, 24, "EHsDdKky", hsc, DO_QUEUE);
+    drect(114, 90, 132, 91, H(0x7d7c77), DO_NONE);
     /* the Galaxy Buds' case, lid down, on the free end of the desk left of the keyboard: while
      * the buds are in your ears its light says how full they are -- green, amber, red */
     dio_buds_case(15, 83, dio_buds);
@@ -746,8 +749,8 @@ static void dio_cat_draw(gfx *g, const dpose *p)
 }
 
 /* the picked thing's tag, where he looks when you're choosing */
-static const int16_t DIO_TAG[N_MENU][2] = { { 96, 4 }, { 80, 50 }, { 122, 60 }, { 56, 33 }, { 74, 83 },
-                                            { 143, 55 }, { 138, 12 }, { 110, 79 } };
+static const int16_t DIO_TAG[N_MENU][2] = { { 96, 4 }, { 80, 50 }, { 123, 62 }, { 56, 33 }, { 74, 83 },
+                                            { 143, 55 }, { 138, 12 }, { 109, 79 } };
 
 /* where he is and what he's doing at time T (s of the day); lookx: where to look (cells) */
 static void life_pose(dpose *p, float T, int playing, int poked, int lookx, float bass)
@@ -1034,13 +1037,13 @@ static void dio_bits(app *a, gfx *g, float t, uint32_t now, int playing)
         float ph = dmod(t, 2.6f) / 2.2f;
         if (ph < 1) {
             static const char *const N[5] = { ".##", ".#.", ".#.", "##.", "##." };
-            int nx = 124 + (int)(ph * 8), ny = 58 - (int)(ph * 14);
+            int nx = 125 + (int)(ph * 8), ny = 60 - (int)(ph * 14);
             for (int r = 0; r < 5; r++) for (int c = 0; c < 3; c++) if (N[r][c] == '#') dio_pt(g, nx + c, ny + r, H(0xeaa22c));
         }
     }
     int led = (int)(128 + 127 * sinf(t * 2));               /* the case's light, breathing */
     ck_point(g, 155, 83, blend565(H(0x1d3a24), H(0x6cf06c), led));
-    if (dmod(t, 3.1f) < .3f) ck_point(g, 108, 82, H(0x8fd0ff));   /* the H2's screen, a blink */
+    if (dmod(t, 3.1f) < .3f) ck_point(g, 107, 82, H(0x8fd0ff));   /* the H2's screen, a blink */
     if (dl.k > 128) {                                       /* a moth at the lamp */
         int mx = (int)(150 + cosf(t * 3.1f) * 7), my = (int)(30 + sinf(t * 4.3f) * 6);
         ck_point(g, mx, my, H(0xe9e2cf));
