@@ -307,6 +307,28 @@ void sym_draw(gfx *g, int kind, float cx, float cy, float s, px16 fg, px16 bg, p
         if (acc != fg) disc(g, cx - .5f * s, cy - .26f * s, .05f * s, acc);
         break;
     }
+    case SYM_PHONES:                                 /* headphones: the band, two cups */
+        arc(g, cx, cy + .04f * s, .34f * s, .09f * s, M_PI, 2 * M_PI, fg);
+        rect(g, cx - .44f * s, cy + .02f * s, cx - .2f * s, cy + .36f * s, fg);
+        rect(g, cx + .2f * s, cy + .02f * s, cx + .44f * s, cy + .36f * s, fg);
+        break;
+    case SYM_BUDS:                                   /* two earbuds, their stems angled out */
+        for (int k = -1; k <= 1; k += 2) {
+            disc(g, cx + k * .17f * s, cy - .12f * s, .2f * s, fg);
+            bar(g, cx + k * .22f * s, cy, cx + k * .36f * s, cy + .36f * s, .13f * s, fg);
+        }
+        break;
+    case SYM_CAR: {                                  /* a car from the side: cabin, body, wheels */
+        float p[8] = { cx - .22f * s, cy - .3f * s, cx + .14f * s, cy - .3f * s,
+                       cx + .28f * s, cy - .06f * s, cx - .34f * s, cy - .06f * s };
+        poly(g, p, 4, fg);
+        rect(g, cx - .46f * s, cy - .08f * s, cx + .46f * s, cy + .18f * s, fg);
+        disc(g, cx - .25f * s, cy + .2f * s, .13f * s, fg);
+        disc(g, cx + .25f * s, cy + .2f * s, .13f * s, fg);
+        disc(g, cx - .25f * s, cy + .2f * s, .05f * s, bg);
+        disc(g, cx + .25f * s, cy + .2f * s, .05f * s, bg);
+        break;
+    }
     default:
         break;
     }

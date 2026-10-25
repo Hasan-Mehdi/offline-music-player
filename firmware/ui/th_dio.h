@@ -346,22 +346,6 @@ static int16_t dio_rack_box[RACK_MAX][4];   /* each card (cells), set out by dio
 static uint8_t dio_rack_kind[RACK_MAX];     /* what's drawn on it: RI_ */
 static int dio_rack_y1;                     /* the board's foot */
 static void dio_rack_card(int k, int *b) { for (int i = 0; i < 4; i++) b[i] = dio_rack_box[k][i]; }
-enum { RI_PHONES, RI_BUDS, RI_CAR, RI_PAIR };
-
-/* what a device is, from its name */
-static int rack_kind(const char *nm)
-{
-    char l[48];
-    size_t i = 0;
-    for (; nm[i] && i < sizeof l - 1; i++) l[i] = (char)(nm[i] >= 'A' && nm[i] <= 'Z' ? nm[i] - 'A' + 'a' : nm[i]);
-    l[i] = 0;
-    static const char *const BUDS[] = { "buds", "pods", "earbud", "wf-", "ear (", "freebuds", "tws" };
-    static const char *const CAR[] = { "car", "multimedia", "toyota", "corolla", "honda", "ford", "sync", "uconnect",
-                                       "mazda", "hyundai", "kia", "nissan", "subaru", "audi", "bmw", "vw ", "auto" };
-    for (size_t k = 0; k < sizeof BUDS / sizeof BUDS[0]; k++) if (strstr(l, BUDS[k])) return RI_BUDS;
-    for (size_t k = 0; k < sizeof CAR / sizeof CAR[0]; k++) if (strstr(l, CAR[k])) return RI_CAR;
-    return RI_PHONES;
-}
 
 /* the cards, one under the next */
 static void dio_rack_layout(app *a)
@@ -1515,20 +1499,6 @@ static void dio_paint(gfx *g, int id)
 {
     for (int y = 0; y < DH; y++)
         for (int x = 0; x < DW; x++) ck_point(g, x, y, dio_cell(x, y, id));
-}
-
-/* the biggest of fonts[] (each with its most lines) that shows s whole in w; else the last,
- * its last line cut. The font it chose; lines and *nl filled */
-static int fit_wrap(app *a, const int *fonts, const int *maxl, int nf, const char *s, int w,
-                    char lines[][TEXT_LINE_MAX], int *nl)
-{
-    static char tmp[9][TEXT_LINE_MAX];
-    for (int i = 0; i < nf; i++)
-        if (i == nf - 1 || text_wrap(F(a, fonts[i]), s, w, maxl[i] + 1, 0, tmp) <= maxl[i]) {
-            *nl = text_wrap(F(a, fonts[i]), s, w, maxl[i], 0, lines);
-            return fonts[i];
-        }
-    return fonts[nf - 1];
 }
 
 /* a cover filling w x h (its middle, when the shape differs) from the art of `size`, in

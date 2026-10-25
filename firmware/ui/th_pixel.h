@@ -1,8 +1,6 @@
-/* The pixel themes' shared look (docs/h2/room, docs/h2/pixel; firmware/tools/mock_room.py):
- * the listener's room as materials on a 2x2-pixel grid -- a walnut shelf for a header with
- * its light strip, a leaf-green cursor slab with a bobbing pointer, material keycaps, a
- * walnut desk for the now bar, covers standing on planks in Explore. Room uses all of it;
- * the others override their home (and some parts). Part of app.c, like th_poster.h.
+/* The pixel look Diorama builds on (docs/h2/room, docs/h2/pixel; it was the Room theme's,
+ * gone 2026-10-25): the room's materials on a 2x2-pixel grid, the walnut desk for the now
+ * bar, the mosaic panels, the sheet, the palette. Part of app.c, like th_poster.h.
  * Pixel text is Pixelify Sans on the grid; anything it can't spell (non-Latin names) falls
  * back to the card's fonts. */
 
@@ -127,71 +125,6 @@ static void px_time(app *a, gfx *g, int x_right, int yb, px16 ink)
 /* ------------------------------------------------------------------ page, header, rows */
 static void px_page(app *a, gfx *g) { (void)a; g_fill(g, 0, 0, LCD_W, LCD_H, RP.wall); }
 
-/* the walnut shelf (its light strip under it), the section's tab on it */
-static void px_shelf_strip(gfx *g, int rows)
-{
-    ck_material(g, 0, 0, 160, rows, MAT_WOOD, 7, 0);
-    ck_rect(g, 0, rows, 160, rows + 1, RP.led);
-    ck_rect(g, 0, rows + 1, 160, rows + 2, RP.wall_sh);
-}
-
-static void px_header(app *a, gfx *g, int sec, const char *title, const char *right)
-{
-    px_shelf_strip(g, 13);
-    int mat = px_mat(sec);
-    px16 base = mat_base(mat), ink = mat_ink(mat);
-    char t[64];
-    snprintf(t, sizeof t, "%s", title);
-    int tw = px_ascii(t) ? pf_width(&PF_PIXEL11, t, 2) : text_w(F(a, F_POSTER15), t, T_TRACK(-3));
-    if (tw > 180) tw = 180;
-    int c1 = (34 + tw + 12) / 2;
-    ck_rrect(g, 1, 1, c1 + 1, 13, RP.walnut_d, 2);
-    ck_material(g, 2, 2, c1, 12, mat, 11, 2);
-    ck_sym(g, px_sym(sec), 20, 13, 16, ink, base, mat_acc(mat), 1);
-    if (ink == RP.cream && px_ascii(t)) pf_text(g, &PF_PIXEL11, 32, 21, t, RP.walnut_d, 2);
-    px_text(a, g, 32, 19, t, ink, 180);
-    px_battery(a, g, LCD_W - 8, 17, RP.cream);
-    if (right) txt_right(a, g, F_MONO10, LCD_W - 60, 17, right, RP.felt_l);
-}
-
-static row_ink px_row(app *a, gfx *g, int y, int h, int state)
-{
-    row_ink k = { RP.wink, RP.wsub, RP.wsub, RP.wacc, 0 };
-    if (state & (ROW_FOCUS | ROW_LIVE)) {
-        int foc = state & ROW_FOCUS;
-        float cy = foc ? cursor_y(a, y) : (float)y;
-        int b = ((int)lrintf(cy) + 1) / 2, mat = foc ? (state & ROW_ADJ ? MAT_KEY : MAT_LEAF) : MAT_KEY;
-        ck_rrect(g, 2, b, 158, b + h / 2, mat == MAT_LEAF ? RP.leaf_d : RP.key_d, 2);
-        ck_material(g, 3, b, 157, b + h / 2 - 1, mat, 50 + y, 2);
-        if (foc) ck_pointer(g, 0, (int)cy + h / 2, a->now_ms, RP.walnut_d, RP.cream);
-        if (!foc || (cy > y - 8 && cy < y + 8)) {
-            px16 on = mat_ink(mat);
-            k.fg = on; k.sub = mat == MAT_LEAF ? RP.leaf_l : RP.walnut; k.note = on; k.accent = on; k.on = 1;
-        }
-        return k;
-    }
-    for (int x = 6; x < 154; x += 2) ck_point(g, x, (y + h - 2) / 2, RP.felt);
-    if (state & ROW_DIM) k.fg = RP.wsub;
-    return k;
-}
-
-static void px_label(app *a, gfx *g, int x, int yb, const char *s, px16 c, int big, int maxw)
-{
-    (void)big;
-    px_text(a, g, x, yb, s, c, maxw);
-}
-
-static void px_button(app *a, gfx *g, int x, int y, int w, int h, int sym, const char *label, int foc, int kind)
-{
-    int mat = foc ? MAT_LEAF : kind ? MAT_SILVER : MAT_WOOD, a0 = x / 2, b0 = y / 2, c0 = (x + w) / 2, d0 = (y + h) / 2;
-    if (foc) { b0--; d0--; ck_rrect(g, a0 - 1, b0 - 1, c0 + 1, d0 + 1, RP.cream, 2); }
-    ck_material(g, a0, b0, c0, d0, mat, 31 + kind, 2);
-    px16 ink = mat_ink(mat);
-    int s = h - 10;
-    ck_sym(g, sym, 2 * a0 + 6 + s / 2, 2 * b0 + h / 2, s, ink, mat_base(mat), 0, 1);
-    px_text(a, g, 2 * a0 + 12 + s, 2 * b0 + h / 2 + 7, label, ink, w - s - 18);
-}
-
 /* the walnut desk: cover, the song, the time, orange progress along its edge */
 static void px_nowbar(app *a, gfx *g)
 {
@@ -209,7 +142,7 @@ static void px_nowbar(app *a, gfx *g)
     const lib_track *t = lib_get(a->L, a->cur);
     if (a->ps.length_ms) ck_rect(g, 0, y0 / 2, (int)((uint64_t)160 * a->ps.elapsed_ms / a->ps.length_ms), y0 / 2 + 1, RP.key);
     int tx = 34;
-    if (a->skin == 7) tx = 8;                           /* Diorama: the monitor shows the cover */
+    if (a->skin == SK_DIO) tx = 8;                           /* Diorama: the monitor shows the cover */
     else cover(a, g, a->cur, ART_S, 4, y0 + 3, 24);
     if (t) {
         txt_fit(a, g, F_BOLD11, tx, y0 + 14, t->title, LCD_W - 56 - tx, ink, 0);
@@ -278,45 +211,6 @@ static void px_mosaic(app *a, gfx *g, const mtile *tl, int n, int sel)
 }
 
 /* ------------------------------------------------------------------ Explore, Search, the sheet */
-/* covers standing on a walnut plank; the picked shelf's light strip is on */
-static void px_shelf(app *a, gfx *g, int y0, int h, const char *name, const char *sub, const char *count,
-                     const uint32_t *items, int n, int foc)
-{
-    if (foc) {
-        int w = (px_ascii(name) ? pf_width(&PF_PIXEL11, name, 2) : 120) + 16;
-        ck_rrect(g, 2, y0 / 2, (8 + w) / 2, y0 / 2 + 12, RP.leaf_d, 2);
-        ck_material(g, 3, y0 / 2 + 1, (8 + w) / 2 - 1, y0 / 2 + 11, MAT_LEAF, 3, 2);
-        ck_pointer(g, 0, y0 + 12, a->now_ms, RP.walnut_d, RP.cream);
-    }
-    px_text(a, g, 12, y0 + 18, name, foc ? RP.cream : P(a)->ink, 220);
-    txt_right(a, g, F_MONO10, LCD_W - 12, y0 + 16, count, P(a)->sub);
-    txt_fit(a, g, F_BODY10, 12, y0 + 31, sub, LCD_W - 24, P(a)->sub, 0);
-    int py = (y0 + h - 12) & ~1, cs = py - (y0 + 36) - 2;
-    if (cs > 44) cs = 44;
-    ck_material(g, 1, py / 2, 159, py / 2 + 3, MAT_WOOD, 20 + y0, 0);
-    ck_rect(g, 2, py / 2 + 3, 158, py / 2 + 4, foc ? RP.led : RP.wall_sh);
-    for (int i = 0; i < n && 8 + i * (cs + 6) < LCD_W; i++) {
-        int x = 8 + i * (cs + 6);
-        g_fill(g, x - 1, py - cs - 1, cs + 2, cs + 1, RP.walnut_d);
-        cover(a, g, items[i], ART_S, x, py - cs, cs);
-    }
-}
-
-static void px_key(app *a, gfx *g, int x, int y, int w, int h, const char *label, int special, int foc, int dist)
-{
-    int a0 = x / 2, b0 = y / 2 + (foc ? 1 : 0), c0 = (x + w) / 2, d0 = (y + h) / 2 + (foc ? 1 : 0);
-    int mat = foc ? MAT_KEY : MAT_FELT;
-    if (!foc) ck_rrect(g, a0, b0 + 1, c0, d0 + 1, RP.felt_d, 1);
-    ck_material(g, a0, b0, c0, d0, mat, 90 + x, 1);
-    px16 ink = foc ? RP.ink : dist > 3 ? RP.sub : RP.ink;
-    if (label && label[0]) {
-        int lw = pf_width(&PF_PIXEL11, label, 2);
-        pf_text(g, &PF_PIXEL11, 2 * a0 + (2 * (c0 - a0) - lw) / 2, 2 * d0 - 6, label, ink, 2);
-    } else ck_sym(g, special == 1 ? SYM_STOP : special == 2 ? SYM_PREV : SYM_NOW, (a0 + c0), (b0 + d0), 12, ink,
-                  mat_base(mat), 0, 1);
-    (void)a;
-}
-
 static void px_sheet(app *a, gfx *g, const char *const *items, const int *syms, int n, int sel)
 {
     float t = (float)(a->now_ms - a->sheet_t0);
@@ -348,23 +242,3 @@ static void px_sheet(app *a, gfx *g, const char *const *items, const int *syms, 
     }
 }
 
-/* a pothos trailing off the shelf */
-static void px_vine_t(gfx *g, uint32_t now, int x, int y0, int y1)
-{
-    static const char *const LEAF[4] = { ".LL..", "LLLD.", ".LLDD", "..DD." };
-    int side = 1;
-    for (int k = 0, b = y0 / 2; b < y1 / 2; b++, k++) {
-        float sway = sinf((float)now / 700.0f + k * .5f) * (k / 18.0f);
-        int c = x / 2 + (int)lrintf(sinf(b * .45f) * 1.2f + sway);
-        ck_point(g, c, b, RP.leaf_d);
-        if (k % 4 == 2) {
-            for (int r = 0; r < 4; r++)
-                for (int q = 0; q < 5; q++) {
-                    char ch = LEAF[r][q];
-                    if (ch == '.') continue;
-                    ck_point(g, c + (side > 0 ? q + 1 : -q - 1), b + r - 1, ch == 'L' ? RP.leaf_l : RP.leaf);
-                }
-            side = -side;
-        }
-    }
-}

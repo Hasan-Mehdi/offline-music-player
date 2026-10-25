@@ -735,6 +735,7 @@ static void autoplay_tick(app *a)
         a->ps.elapsed_ms >= PICK_KEEP_MS) {
         brain_wheel_pick(a->pick_item, now);
         a->pick_on = 0;
+        if (a->view != V_WHEEL) a->n_pool = brain_wheel(a->pool, POOL_N, now);   /* the home's Wheel panel shows it */
     }
     if (a->ps.active) { a->last_elapsed = a->ps.elapsed_ms; a->last_len = a->ps.length_ms; }
 }
@@ -1004,7 +1005,7 @@ static void list_follow(list_state *l, int visible)
 }
 
 float app_daylight(float hour, float *across);   /* the sun (below): Diorama's window */
-#include "th_poster.h"
+enum { SK_SAKURAI, SK_DIO };                     /* the themes (SKINS below) */
 /* what each menu item is, in a line (themes that say it) */
 static const char *const MENU_DESC[N_MENU] = {
     "Spin through your songs, covers on a wheel.", "What's on, and what comes next.",
@@ -1012,15 +1013,15 @@ static const char *const MENU_DESC[N_MENU] = {
     "Spell a song or an artist with the wheel.", "Songs, artists, genres, soundtracks, history, games.",
     "Every song you held Play on.", "Sleep, sound, screen, theme, Bluetooth, clock." };
 
-/* Diorama's home carries your Bluetooth devices too: cards pinned on a board on the wall
- * left of the monitor, where there was room (the user, 2026-10-19), next after the posters
- * on the wheel's way round. Item N_MENU + k is card k, from the top: Play connects it (or
+/* The home carries your Bluetooth devices too -- on Diorama cards pinned on a board on the
+ * wall left of the monitor (the user, 2026-10-19), on Sakurai tags along the masthead --
+ * next after the last item on the wheel's way round. Item N_MENU + k is card k, from the top: Play connects it (or
  * lets go of it), hold Play opens Bluetooth. */
 #define RACK_MAX 3
 enum { RK_IDLE, RK_OFF, RK_CONNECTING, RK_ON, RK_PLAYING, RK_PAIR };
 static int rack_n(const app *a)
 {
-    if (a->skin != 7 || !a->bt_has) return 0;
+    if (!a->bt_has) return 0;
     int n = 0;
     for (int i = 0; i < a->bt_ndev; i++) n += a->bt_dev[i].paired != 0;
     return n > RACK_MAX ? RACK_MAX : n ? n : 1;          /* none yet: one card, to pair some */
@@ -1082,14 +1083,43 @@ static void rack_desc(const app *a, int k, char *out, size_t n)
     default: snprintf(out, n, "Play: connect %s. Hold: Bluetooth.", nm); break;
     }
 }
+enum { RI_PHONES, RI_BUDS, RI_CAR, RI_PAIR };
+/* what a device is, from its name */
+static int rack_kind(const char *nm)
+{
+    char l[48];
+    size_t i = 0;
+    for (; nm[i] && i < sizeof l - 1; i++) l[i] = (char)(nm[i] >= 'A' && nm[i] <= 'Z' ? nm[i] - 'A' + 'a' : nm[i]);
+    l[i] = 0;
+    static const char *const BUDS[] = { "buds", "pods", "earbud", "wf-", "ear (", "freebuds", "tws" };
+    static const char *const CAR[] = { "car", "multimedia", "toyota", "corolla", "honda", "ford", "sync", "uconnect",
+                                       "mazda", "hyundai", "kia", "nissan", "subaru", "audi", "bmw", "vw ", "auto" };
+    for (size_t k = 0; k < sizeof BUDS / sizeof BUDS[0]; k++) if (strstr(l, BUDS[k])) return RI_BUDS;
+    for (size_t k = 0; k < sizeof CAR / sizeof CAR[0]; k++) if (strstr(l, CAR[k])) return RI_CAR;
+    return RI_PHONES;
+}
+
+/* the biggest of fonts[] (each with its most lines) that shows s whole in w; else the last,
+ * its last line cut. The font it chose; lines and *nl filled */
+static int fit_wrap(app *a, const int *fonts, const int *maxl, int nf, const char *s, int w,
+                    char lines[][TEXT_LINE_MAX], int *nl)
+{
+    static char tmp[9][TEXT_LINE_MAX];
+    for (int i = 0; i < nf; i++)
+        if (i == nf - 1 || text_wrap(F(a, fonts[i]), s, w, maxl[i] + 1, 0, tmp) <= maxl[i]) {
+            *nl = text_wrap(F(a, fonts[i]), s, w, maxl[i], 0, lines);
+            return fonts[i];
+        }
+    return fonts[nf - 1];
+}
+
+#include "th_poster.h"
 #include "th_pixel.h"
 #include "th_room.h"
 #include "posters.h"
 #include "th_dio.h"
 #include "th_dio_close.h"
 #include "th_dio_in.h"
-#include "th_jtd.h"
-#include "th_crd.h"
 #include "th_anim.h"
 #include "games.h"
 
@@ -1115,22 +1145,13 @@ typedef struct {
 static const skin SKINS[] = {
     { "Sakurai", poster_page, poster_header, poster_row, poster_label, poster_button, nowbar_poster,
       poster_home, poster_now, poster_mosaic, poster_shelf, poster_key, poster_sheet, PA_ORDER, NULL },
-    { "Room", px_page, px_header, px_row, px_label, px_button, px_nowbar,
-      room_home, room_now, px_mosaic, px_shelf, px_key, px_sheet, PA_ORDER, px_pal },
-    { "Jukebox", jb_page, jb_header, jb_row, px_label, px_button, jb_nowbar,
-      jb_home, NULL, px_mosaic, px_shelf, px_key, px_sheet, NULL, jb_pal },
-    { "Toybox", tb_page, tb_header, tb_row, px_label, px_button, tb_nowbar,
-      tb_home, NULL, px_mosaic, px_shelf, px_key, px_sheet, NULL, tb_pal },
-    { "Deck", dk_page, dk_header, dk_row, px_label, px_button, dk_nowbar,
-      dk_home, NULL, px_mosaic, px_shelf, px_key, px_sheet, NULL, dk_pal },
-    { "Crate", cr_page, px_header, cr_row, px_label, px_button, px_nowbar,
-      cr_home, NULL, px_mosaic, px_shelf, px_key, px_sheet, NULL, cr_pal },
-    { "Receiver", rx_page, rx_header, rx_row, px_label, px_button, rx_nowbar,
-      rx_home, rx_now, px_mosaic, px_shelf, px_key, px_sheet, NULL, rx_pal },
     { "Diorama", dio_page, dio_header, dio_row, dio_label, dio_button, px_nowbar,
       dio_home, dio_now, dio_mosaic, dio_prints, dio_key, px_sheet, DIO_ORDER, px_pal },
 };
 #define N_SKINS ((int)(sizeof SKINS / sizeof SKINS[0]))
+/* settings.txt's skin= from before 2026-10-25, when there were eight: Diorama was 7 and Room
+ * 1 (its nearest is Diorama); Jukebox .. Receiver go to Sakurai */
+static int skin_of_saved(int v) { return v == 1 || v == 7 ? SK_DIO : 0; }
 
 static const skin *SK(const app *a) { return &SKINS[a->skin >= 0 && a->skin < N_SKINS ? a->skin : 0]; }
 void app_set_skin(app *a, int skin)
@@ -1251,7 +1272,7 @@ float app_daylight(float hour, float *across)
     if (across) *across = (t - rise) / (float)(set - rise > 60 ? set - rise : 60);
     return d;
 }
-static int has_night(int skin) { return skin == 1 || skin == 7; }
+static int has_night(int skin) { return skin == SK_DIO; }
 
 /* the theme saved in /.coda/settings.txt: the power-on animation plays before the app loads.
  * -1 when the file can't be read -- on the H2 the first boot frame is drawn before the card
@@ -1269,7 +1290,7 @@ int app_saved_skin(void)
     const char *p = strstr(buf, "skin="), *q = strstr(buf, "theme=");
     int sk = p ? atoi(p + 5) : 0;
     saved_theme = q ? atoi(q + 6) : 0;
-    return sk >= 0 && sk < N_SKINS ? sk : 0;
+    return skin_of_saved(sk);
 }
 
 void app_boot_draw(int skin, gfx *g, uint32_t t)
@@ -1573,8 +1594,6 @@ static void draw_library(app *a, gfx *g)
     commas(artists, sizeof artists, lib_n_artists(a->L));
     commas(genres, sizeof genres, a->cr[CK_GENRE].n);
     commas(osts, sizeof osts, a->cr[CK_OST].n);
-    char games[32];
-    snprintf(games, sizeof games, "%s albums", osts);
     draw_header(a, g, "Library", NULL);
     list_state *l = &a->ls[V_LIBRARY];
     l->n = N_LIB;
@@ -1583,7 +1602,7 @@ static void draw_library(app *a, gfx *g)
         { SEC_SONGS, -40, 35, 120, 211, 2, "Songs", songs },
         { SEC_ARTISTS, 125, 35, 350, 112, 2, "Artists", artists },
         { SEC_GENRES, 125, 117, 236, 164, 0, "Genres", genres },
-        { SEC_OSTS, 241, 117, 350, 164, 0, "Soundtracks", games },
+        { SEC_OSTS, 241, 117, 350, 164, 0, "Soundtracks", osts },
         { SEC_HISTORY, 125, 169, 236, 211, 0, "History", "newest first" },
         { SEC_GAMES, 241, 169, 350, 211, 0, "Games", "2 games" },
     };
@@ -1761,7 +1780,7 @@ static void draw_explore(app *a, gfx *g)
 {
     const palette *p = P(a);
     const crates *c = &a->cr[CK_EXPLORE];
-    if (a->skin == 7 && c->n == 2) {
+    if (a->skin == SK_DIO && c->n == 2) {
         list_state *l = &a->ls[V_EXPLORE];
         l->n = 2;
         l->sel = fx_clamp(l->sel, 0, 1);
@@ -2209,17 +2228,9 @@ static const theme_opt THEMES[] = {
     { 0, 0, "Sakurai", "Paper, ink and Klein blue: tilted panels sized by use, a cursor that slides." },
     { 0, 1, "Sakurai night", "The same, printed in negative." },
     { 0, -1, "Sakurai auto", "Day while the sun is up, night from dusk to dawn." },
-    { 1, -1, "Room", "Your room, Bubloo on the shelf. Daylight by day, lamp-lit after dark." },
-    { 1, 0, "Room day", "Your room, always by day." },
-    { 1, 1, "Room night", "Your room, always after dark: the lamp and the light bar on." },
-    { 2, 0, "Jukebox", "A heavy wooden frame, songs on parchment slots, a sign hung from the wall." },
-    { 3, 0, "Toybox", "Giant toy buttons on a drifting checkerboard; bubbles rise with the music." },
-    { 4, 0, "Deck", "A silver and walnut hi-fi: amber display, spectrum, the sections as a playlist." },
-    { 5, 0, "Crate", "Your covers as pixel art on walnut; the one you're on pulls into focus." },
-    { 6, 0, "Receiver", "An amber dot-matrix behind glass; the wheel tunes a dial. VU meters." },
-    { 7, -1, "Diorama", "Your desk up close, Bubloo living on it. Sun by day, the lamp at night." },
-    { 7, 0, "Diorama day", "Your desk, always by day." },
-    { 7, 1, "Diorama night", "Your desk, always after dark." },
+    { SK_DIO, -1, "Diorama", "Your desk up close, Bubloo living on it. Sun by day, the lamp at night." },
+    { SK_DIO, 0, "Diorama day", "Your desk, always by day." },
+    { SK_DIO, 1, "Diorama night", "Your desk, always after dark." },
 };
 #define N_THEMES ((int)(sizeof THEMES / sizeof THEMES[0]))
 
@@ -2957,7 +2968,7 @@ void app_draw(app *a, gfx *g)
     if (SK(a)->pal) a->th.p = SK(a)->pal(a);
     g_noclip(g);
     if (a->view == V_GAME) { game_draw(a, g); return; }   /* a game draws the whole screen */
-    if (a->skin == 7) dio_pre(g);                    /* Diorama: the camera keeps the page it leaves */
+    if (a->skin == SK_DIO) dio_pre(g);                    /* Diorama: the camera keeps the page it leaves */
     SK(a)->page(a, g);
     switch (a->view) {
     case V_MENU: draw_menu(a, g); break;
@@ -2979,7 +2990,7 @@ void app_draw(app *a, gfx *g)
     case V_SAVED: draw_saved(a, g); break;
     default: break;
     }
-    if (a->skin == 7) dio_post(a, g);               /* ... and moves in or out over the new one */
+    if (a->skin == SK_DIO) dio_post(a, g);               /* ... and moves in or out over the new one */
     if (a->sheet != SH_NONE) draw_sheet(a, g);
 }
 
@@ -3380,7 +3391,7 @@ void app_event(app *a, ui_ev e)
     a->poke_ms = a->now_ms;
     app_event_in(a, e);
     if (a->view != v0 || a->set_group != g0) {          /* a new page: everything settles in */
-        if (a->skin == 7 && a->view != v0) dio_nav(a, v0, a->view);
+        if (a->skin == SK_DIO && a->view != v0) dio_nav(a, v0, a->view);
         a->ui_view = a->view;
         a->ui_prev = -1;
         a->ui_t0 = a->now_ms;
@@ -3511,7 +3522,7 @@ static void app_event_in(app *a, ui_ev e)
         else if (e.k == K_PLAY_LONG && a->cur_valid) toggle_like(a, a->cur);
         break;
     case V_LIBRARY:
-        if (e.k == K_SCROLL && a->skin == 7)           /* Diorama: round the case's parts */
+        if (e.k == K_SCROLL && a->skin == SK_DIO)           /* Diorama: round the case's parts */
             a->ls[V_LIBRARY].sel = ring_step(DIO_LIB_ORDER, N_LIB, fx_clamp(a->ls[V_LIBRARY].sel, 0, N_LIB - 1), e.d);
         else if (e.k == K_SCROLL) ring_scroll(&a->ls[V_LIBRARY], e.d);
         else if (e.k == K_PLAY) library_select(a);
@@ -3597,7 +3608,7 @@ static void app_event_in(app *a, ui_ev e)
         break;
     case V_SETTINGS:
         if (e.k == K_SCROLL) {
-            if (a->set_group < 0 && settings_grouped() && a->skin == 7)   /* Diorama: round the H2's board */
+            if (a->set_group < 0 && settings_grouped() && a->skin == SK_DIO)   /* Diorama: round the H2's board */
                 a->gl.sel = ring_step(DIO_H2_ORDER, G_COUNT, fx_clamp(a->gl.sel, 0, G_COUNT - 1), e.d);
             else if (a->set_group < 0 && settings_grouped()) { a->gl.n = G_COUNT; list_scroll(&a->gl, e.d); }
             else list_scroll(&a->ls[V_SETTINGS], e.d);
@@ -3635,7 +3646,7 @@ static uint32_t frame_sig(app *a)
     s = mix32(s, (uint32_t)(a->qn << 16 | a->qpos));
     s = mix32(s, a->notice[0] ? a->notice_ms : 0);
     if (a->view != V_WHEEL) s = mix32(s, a->ps.elapsed_ms / 1000);   /* time is on screen */
-    else if (a->skin == 7) s = mix32(s, (uint32_t)plat_clock_sec());  /* the clock's rotor steps */
+    else if (a->skin == SK_DIO) s = mix32(s, (uint32_t)plat_clock_sec());  /* the clock's rotor steps */
     s = mix32(s, (uint32_t)a->why[0]);
     s = mix32(s, a->bt.gen);                                          /* Bluetooth news */
     return s;
@@ -3765,10 +3776,9 @@ void app_say(app *a, const char *msg) { say(a, msg); a->force_full = 1; }
 void app_draw_hub(app *a, gfx *g, int rect[4])
 {
     if (pet_live(a) && !viz_live(a)) {
-        if (a->skin == 7 && a->view == V_MENU) dio_frame(a, g, rect);
-        else if (a->skin == 7 && a->view == V_LIBRARY) dio_pc_frame(a, g, rect);
-        else if (a->skin == 7 && a->view == V_SETTINGS) dio_h2_frame(a, g, rect);
-        else pet_frame(a, g, rect);
+        if (a->view == V_MENU) dio_frame(a, g, rect);
+        else if (a->view == V_LIBRARY) dio_pc_frame(a, g, rect);
+        else dio_h2_frame(a, g, rect);
         return;
     }
     wheel_frame f;
@@ -3915,7 +3925,7 @@ static void coda_settings_load(app *a)
             else if (!strcmp(line, "viz")) a->viz_on = iv != 0;
             else if (!strcmp(line, "keep")) a->keep_playing = iv != 0;
             else if (!strcmp(line, "peek")) a->peek_on = iv != 0;
-            else if (!strcmp(line, "skin")) a->skin = iv >= 0 && iv < N_SKINS ? iv : 0;
+            else if (!strcmp(line, "skin")) a->skin = skin_of_saved(iv);
             else if (!strcmp(line, "autoplay")) a->autoplay_on = iv != 0;
             else if (!strcmp(line, "sun")) {           /* where you are: lat,lon in 1/100 degree */
                 char *c = strchr(v, ',');

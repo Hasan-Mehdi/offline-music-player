@@ -1,18 +1,14 @@
 # Coda's themes on the H2
 
 Settings > Theme picks one; the choice is `skin=` in `/.coda/settings.txt`, and its power-on
-animation plays from the next boot (it's read before the library loads).
+animation plays from the next boot (it's read before the library loads). There were eight
+until 2026-10-25 (Room, Jukebox, Toybox, Deck, Crate, Receiver went); a saved `skin=7` (the
+old Diorama) or `1` (Room) loads as Diorama, the rest as Sakurai.
 
 | # | Theme | What it is | Home | Its own |
 |---|---|---|---|---|
-| 0 | **Sakurai** (default; also *night*, *auto*) | the record-shop poster as menu A: paper, ink, Klein blue, red for what's live; tilted panels sized by use (after Smash Ultimate's menu) | 8 tilted panels, the picked one pops with a hard shadow and its symbol does a flourish | section tabs, sliding cursor slab, Library and Settings as panels, the sheet as a button stack; power-on "grooves", power-off "your crate" |
-| 1 | **Room** (auto; *day*, *night*) | the listener's room as it is now (2026-10): walnut shelf with its silver light bar, plants, the white clock, the pothos down its end, the monitor, the silver case on its walnut foot, lampshade, curtains, felt, the orange keycap -- and **Bubloo**, the cat, on the shelf | the shelf scene with Bubloo on it, his tail over the edge; the Wheel, the monitor (Now playing, the song on its screen), material panels | Now playing is the wall: the cover framed like a poster, the shelf's light bar as progress, Bubloo on the desk; power-on: a door with music behind it swings open and you walk in; power-off: back out, it shuts, the light under it goes out |
-| 2 | **Jukebox** | after Stardew Valley's jukebox | a heavy wood frame, "Currently playing:", the menu in parchment slots, a sign | the frame grows and slots drop in / slide out |
-| 3 | **Toybox** | after Nintendo's DSi Sound | two giant toy buttons, six round ones, a speech bubble, a drifting checkerboard | buttons pop in / sink |
-| 4 | **Deck** | Winamp done right: silver and walnut | the deck: seven-segment time, spectrum, cover, transport, the sections as an amber playlist | the display's power-on test / the amber goes out |
-| 5 | **Crate** | after beatbit's cover grid | eight covers as pixel art; the picked one pulls into focus | tiles resolve / everything goes to blocks |
-| 6 | **Receiver** | a walnut hi-fi | an amber dot-matrix behind glass: the click wheel tunes a dial past a red needle | Now playing with two VU meters; glass warms and the needle swings / dots go out |
-| 7 | **Diorama** (auto; *day*, *night*) | a close look at the listener's desk as it is now, with **Bubloo** living on it | the things are the menu: clock = Wheel, monitor (the cover, the title, the song's bars) = Now playing, headphones = Queue, the Sekiro and Hollow Knight posters = Explore, keyboard = Search, the case = Library, pothos = Liked, the H2 on the desk = Settings; a floor lamp just out of frame lights it after dark; under the desk, what the picked thing is, or, after a while, what Bubloo is up to; the home goes round (past Settings, the Wheel) | picking a thing moves the camera in on it, and its page is that thing close up (below); Now playing as Room's; power on / off: Room's door (music and light leaking round it), opening onto the desk -- Bubloo wherever his day has him just then, "Coda" on the monitor -- and shutting on it |
+| 0 | **Sakurai** (default; also *night*, *auto*) | the record-shop poster as menu A: paper, ink, Klein blue, red for what's live; tilted panels sized by use (after Smash Ultimate's menu), each carrying the real thing it opens (2026-10-25) | 8 tilted panels, the picked one pops with a hard shadow: the Wheel is your Listen again as the slices of a disc round a paper label (it turns a slice when picked); Now playing has the cover, a playing / paused tag, the title in the biggest type it fits; Explore a band of fresh finds; a halftone tint in each panel's corner, a shade off its colour; your Bluetooth devices as tags on the masthead (ink connected, red playing through it, outlined there; picked, it opens out to the name and what Play does) | section tabs, sliding cursor slab, Library as panels with your music on them (your latest songs butted three by three, your last artists round, the last song played, a soundtrack), Settings as panels; Now playing: the cover cut on the lean, the whole title in poster caps, the artist, the first reason it's on, tags (liked, plays, BPM), next with its artist; the sheet as a button stack; power-on "grooves", power-off "your crate" |
+| 1 | **Diorama** (auto; *day*, *night*) | a close look at the listener's desk as it is now, with **Bubloo** living on it | the things are the menu: clock = Wheel, monitor (the cover, the title, the song's bars) = Now playing, headphones = Queue, the Sekiro and Hollow Knight posters = Explore, keyboard = Search, the case = Library, pothos = Liked, the H2 on the desk = Settings; a floor lamp just out of frame lights it after dark; under the desk, what the picked thing is, or, after a while, what Bubloo is up to; the home goes round (past Settings, the Wheel) | picking a thing moves the camera in on it, and its page is that thing close up (below); power on / off: a door (music and light leaking round it), opening onto the desk -- Bubloo wherever his day has him just then, "Coda" on the monitor -- and shutting on it |
 
 ## How it's built
 
@@ -20,12 +16,11 @@ animation plays from the next boot (it's read before the library loads).
   (and the cursor over it), label, button, now bar, home, Now playing (optional), mosaic
   panels (Library, Settings), Explore's shelves, Search's keys, the sheet, and a palette
   for the screens every theme shares (the Wheel, Now playing, the clock).
-- The themes are `th_poster.h` (Sakurai), `th_pixel.h` (the pixel look), `th_room.h`
-  (Room, Bubloo, the door), `th_dio.h` (Diorama, Bubloo's day), `th_dio_close.h` (Diorama's
-  close-ups and the camera), `th_jtd.h` (Jukebox, Toybox, Deck),
-  `th_crd.h` (Crate, Receiver) and
-  `th_anim.h` (power on / off) -- included into app.c, so they see its internals.
-- Shared parts: `sym.c` (28 geometric symbols with focus flourishes), `pix.c` (the 2x2 grid,
+- The themes are `th_poster.h` (Sakurai), `th_pixel.h` (the pixel look Diorama builds on),
+  `th_room.h` (Bubloo's sprites, the door), `th_dio.h` (Diorama, Bubloo's day),
+  `th_dio_close.h` (Diorama's close-ups and the camera), `th_dio_in.h` (inside the clock and
+  the H2) and `th_anim.h` (power on / off) -- included into app.c, so they see its internals.
+- Shared parts: `sym.c` (34 geometric symbols with focus flourishes), `pix.c` (the 2x2 grid,
   stepped corners, the room's materials, symbols snapped to the grid, the pointer),
   `pixfont.h` (built-in fonts, generated by `firmware/tools/gen_pixfonts.py`: Archivo Black
   11, Pixelify Sans 11 -- pixel-exact only at 11 px --, Silkscreen 8 and 16).
@@ -33,20 +28,21 @@ animation plays from the next boot (it's read before the library loads).
   cursor sliding, the sheet rising), then goes back to idle redraws.
 - Song titles, artists and times always use the card's fonts (CJK fallback); pixel labels
   that can't be spelled in the built-in fonts fall back to them too.
-- Mockups: `docs/h2/menu`, `inner` (Sakurai), `room`, `pixel` (the reference renders,
-  `firmware/tools/mock_*.py`). On-device renders: `firmware/host/coda_shots.c` writes
-  `t<theme>_*.png` and boot/off frames for every theme.
+- Mockups: `docs/h2/menu`, `inner` (Sakurai, before 2026-10-25), `room`, `pixel` (the
+  reference renders, `firmware/tools/mock_*.py`). On-device renders:
+  `firmware/host/coda_shots.c` writes `t<theme>_*.png` and boot/off frames for every theme;
+  `SHOTS_SAK=x` renders Sakurai's home round, its pages and night.
 
-## Day and night (Room, Diorama)
+## Day and night (Diorama)
 
-- Picking "Room" or "Diorama" follows the clock: dark from 19:30 to 6:30, dusk and dawn the
+- Picking "Diorama" follows the clock: dark from 19:30 to 6:30, dusk and dawn the
   hour either side; "... day" and "... night" fix it. (`night_of` in app.c; the saved
   setting picks the power-on's look too.)
 - `RP` (pix.c) is the room's palette in use, blended between `RP_DAY` and `RP_NIGHT` by
   `rp_night(k)`: after dark the walls go dim, the lampshade, the light bar and the
   orange key glow, and text straight on the wall turns light (`wink`, `wsub`, `wacc`).
-  Anything drawn in its own colours goes through `nightc()`. Other themes always get the
-  day palette.
+  Anything drawn in its own colours goes through `nightc()`. Sakurai has its own night (the
+  poster printed in negative) and auto (by the sun).
 - The Diorama lights the desk per cell (`dio_lit`): by day a patch of sun from the window
   off to the left crosses the wall with the hours; after dark it's dim and cool, with the
   floor lamp's warm wash from the right, the monitor's glow and the light bar's; darker
@@ -120,22 +116,3 @@ animation plays from the next boot (it's read before the library loads).
 - On Coda OS, Rockbox's crossfade is switched on for manual track changes (1 s each way)
   unless you've set crossfade yourself: previews, the way back and skips blend instead of
   cutting; albums and soundtracks stay gapless.
-
-## Bubloo (Room)
-
-- Sprites on the 2x grid in `th_room.h` (`CAT_BODY`, `CAT_HEAD`, `CAT_PAWS`; the eyes are
-  worked out per frame), drawn from the listener's photos of him: a long-haired brown tabby,
-  white bib, muzzle and mitts, green eyes, a big dark tail. The tail is a chain of discs that
-  hangs over the ledge and sways (`cat_tail`).
-- What he does comes from the clock and the player, never from frame-to-frame state
-  (`pet_pose`): awake while music plays -- content, eyes half shut now and then, the tail
-  swinging harder with the bass (`plat_spectrum`) -- blinking, flicking an ear, curling the
-  tail tip; a button wakes him and he looks at the panel you're on; 14 s without music he
-  dozes, 30 s he's asleep (head down, z's), and wakes with a yawn.
-- He's redrawn on his own at 12 fps between full frames through the hub path
-  (`app_draw_hub` -> `pet_frame`): his corner of the screen is kept from the last full frame
-  (`pet_keep`, at most 128 x 112), he's drawn over it and only that rectangle goes to the
-  LCD. Only on Room's home and Now playing, with no sheet up, and only while the screen is
-  lit.
-- `SHOTS_ROOM=1 coda_shots ...` renders just Room: the home, his frames, Now playing awake /
-  dozing / asleep, and the door's frames (`r_*.png`).
