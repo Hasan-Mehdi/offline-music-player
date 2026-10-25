@@ -122,6 +122,28 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    if (getenv("SHOTS_CRATES")) {                      /* 10-25: Genres and Soundtracks, under their dividers */
+        static const int SK[2] = { 0, 1 };
+        char nm[64];
+        for (int i = 0; i < 2; i++) {
+            app_set_skin(A, SK[i]);
+            for (int v = 0; v < 2; v++) {
+                const char *tag = v ? "ost" : "gen";
+                app_open(A, v ? V_OST : V_GENRES);
+                top(); run(900);
+                for (int p = 0; p < 5; p++) {          /* a page at a time, top to bottom */
+                    snprintf(nm, sizeof nm, "cr_%s_s%d_%d", tag, SK[i], p); shot(nm);
+                    key(K_SCROLL, 6); run(500);
+                }
+                top(); key(K_SCROLL, 1); key(K_PLAY, 0); run(900);   /* the second one, opened */
+                snprintf(nm, sizeof nm, "cr_%s_s%d_open", tag, SK[i]); shot(nm);
+                key(K_BACK, 0); key(K_BACK, 0); run(400);
+            }
+        }
+        printf("ok -> %s\n", out_dir);
+        return 0;
+    }
+
     /* wheel: open it, play the focused (most recent) track, let it run a while */
     app_open(A, V_WHEEL);
     key(K_PLAY, 0);

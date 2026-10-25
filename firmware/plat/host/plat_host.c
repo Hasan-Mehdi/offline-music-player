@@ -76,8 +76,15 @@ void *plat_alloc(size_t n)
     return p;
 }
 
+/* CODA_OVERLAY=<dir>: a file there wins over the card's (new crates over a real card) */
 static void resolve(const char *rel, char *out, size_t n)
 {
+    const char *ov = getenv("CODA_OVERLAY");
+    if (ov && strncmp(rel, "pack/", 5)) {
+        snprintf(out, n, "%s/%s", ov, rel);
+        FILE *f = fopen(out, "rb");
+        if (f) { fclose(f); return; }
+    }
     if (!strncmp(rel, "pack/", 5)) snprintf(out, n, "%s/%s", pack_dir, rel + 5);
     else snprintf(out, n, "%s/%s", coda_dir, rel);
 }
@@ -102,7 +109,9 @@ void *plat_load(const char *rel, size_t *len)
 int plat_save(const char *rel, const void *data, size_t len)
 {
     char path[600];
-    resolve(rel, path, sizeof path);
+    const char *ov = getenv("CODA_OVERLAY");       /* ... and takes every write: the card stays as it is */
+    if (ov) snprintf(path, sizeof path, "%s/%s", ov, rel);
+    else resolve(rel, path, sizeof path);
     FILE *f = fopen(path, "wb");
     if (!f) return -1;
     size_t w = fwrite(data, 1, len, f);

@@ -339,9 +339,10 @@ static void set_tracks(app *a, int kind, const char *title)
     a->ls[V_TRACKS].top = 0;
 }
 
-static void ost_rows(app *a)
+/* Soundtracks and Genres: the crates as rows, a divider row wherever the section changes */
+static void crate_rows_of(app *a, int kind)
 {
-    const crates *c = &a->cr[CK_OST];
+    const crates *c = &a->cr[kind];
     a->n_crate_rows = 0;
     uint32_t prev = 0xFFFFFFFFu;
     for (uint32_t i = 0; i < c->n && a->n_crate_rows < 1022; i++) {
@@ -354,7 +355,8 @@ static void ost_rows(app *a)
 
 static int crate_row_is_header(app *a, int row)
 {
-    return a->view == V_OST && row >= 0 && row < a->n_crate_rows && a->crate_rows[row] < 0;
+    return (a->view == V_OST || a->view == V_GENRES) && row >= 0 && row < a->n_crate_rows &&
+           a->crate_rows[row] < 0;
 }
 
 static void draw_shelves(app *a);
@@ -368,13 +370,12 @@ static void open_view(app *a, int v)
     if (v == V_WHEEL) wheel_refresh(a);
     if (v == V_ARTISTS) a->ls[V_ARTISTS].n = (int)lib_n_artists(a->L);
     if (v == V_EXPLORE) { a->crate_kind = CK_EXPLORE; a->shelves_drawn = 0; draw_shelves(a); }
-    if (v == V_OST) {
-        a->crate_kind = CK_OST;
-        ost_rows(a);
-        a->ls[V_OST].n = a->n_crate_rows;
-        while (crate_row_is_header(a, a->ls[V_OST].sel)) a->ls[V_OST].sel++;
+    if (v == V_OST || v == V_GENRES) {
+        a->crate_kind = v == V_OST ? CK_OST : CK_GENRE;
+        crate_rows_of(a, a->crate_kind);
+        a->ls[v].n = a->n_crate_rows;
+        while (crate_row_is_header(a, a->ls[v].sel)) a->ls[v].sel++;
     }
-    if (v == V_GENRES) { a->crate_kind = CK_GENRE; a->ls[V_GENRES].n = (int)a->cr[CK_GENRE].n; }
     if (v == V_BT) bt_open(a);
     if (v == V_SETTINGS) { a->set_group = -1; settings_rows(a); }    /* the panels first */
     if (v == V_SAVED) { a->ls[V_SAVED].n = sv_load(); a->ls[V_SAVED].sel = 0; a->ls[V_SAVED].top = 0; }
@@ -1869,17 +1870,19 @@ static void draw_explore(app *a, gfx *g)
     draw_nowbar(a, g);
 }
 
-/* ---- Soundtracks: crate rows under franchise dividers */
-static void draw_osts(app *a, gfx *g)
+/* ---- Soundtracks and Genres: crate rows under section dividers (a series; game music,
+ * chip music...), each with the cover of its first song */
+static void draw_crate_list(app *a, gfx *g, int kind, int view, const char *title, const char *loose,
+                            const char *empty)
 {
     const palette *p = P(a);
-    const crates *c = &a->cr[CK_OST];
-    list_state *l = &a->ls[V_OST];
+    const crates *c = &a->cr[kind];
+    list_state *l = &a->ls[view];
     l->n = a->n_crate_rows;
     char cnt[24];
     commas(cnt, sizeof cnt, c->n);
-    draw_header(a, g, "Soundtracks", cnt);
-    if (!c->n) txt(a, g, F_BODY10, 8, LIST_Y + 22, "No soundtracks on this card.", p->sub, 0);
+    draw_header(a, g, title, cnt);
+    if (!c->n) txt(a, g, F_BODY10, 8, LIST_Y + 22, empty, p->sub, 0);
     list_follow(l, 6);
     g_clip(g, 0, LIST_Y, LCD_W, BAR_Y);
     int first = (int)floorf(l->top);
@@ -1887,10 +1890,10 @@ static void draw_osts(app *a, gfx *g)
         int y = LIST_Y + (int)lrintf((r - l->top) * ROW_H);
         if (y + ROW_H < LIST_Y || y > BAR_Y) continue;
         int ci = a->crate_rows[r];
-        if (ci < 0) {                               /* franchise divider */
+        if (ci < 0) {                               /* section divider */
             const crate *k = &c->tab[-1 - ci];
             const char *sec = crate_str(c, k->section);
-            txt_fit(a, g, F_SEMI11, 8, y + 24, sec[0] ? sec : "More soundtracks", LCD_W - 16, p->blue, 0);
+            txt_fit(a, g, F_SEMI11, 8, y + 24, sec[0] ? sec : loose, LCD_W - 16, p->blue, 0);
             g_fill(g, 0, y + ROW_H - 2, LCD_W, 2, p->ink);
             continue;
         }
@@ -1911,23 +1914,14 @@ static void draw_osts(app *a, gfx *g)
     draw_nowbar(a, g);
 }
 
+static void draw_osts(app *a, gfx *g)
+{
+    draw_crate_list(a, g, CK_OST, V_OST, "Soundtracks", "More soundtracks", "No soundtracks on this card.");
+}
+
 static void draw_genres(app *a, gfx *g)
 {
-    const crates *c = &a->cr[CK_GENRE];
-    static const char *names[64], *counts[64];
-    static char cbuf[64][16];
-    int n = (int)(c->n < 64 ? c->n : 64);
-    for (int i = 0; i < n; i++) {
-        names[i] = crate_str(c, c->tab[i].name);
-        commas(cbuf[i], sizeof cbuf[i], c->tab[i].count);
-        counts[i] = cbuf[i];
-    }
-    char cnt[16];
-    snprintf(cnt, sizeof cnt, "%d", n);
-    draw_header(a, g, "Genres", cnt);
-    if (!n) txt(a, g, F_BODY10, 8, LIST_Y + 22, "No genres on this card.", P(a)->sub, 0);
-    draw_crate_rows(a, g, &a->ls[V_GENRES], names, counts, n);
-    draw_nowbar(a, g);
+    draw_crate_list(a, g, CK_GENRE, V_GENRES, "Genres", "More", "No genres on this card.");
 }
 
 /* ---- Saved queues: /.coda/saved.bin, the queues kept for later (Queue > Save queue).
@@ -3299,8 +3293,9 @@ static void crates_select(app *a)
         load_crate(a, CK_OST, ci, TRACKS_MAX);
         push(a, V_TRACKS);
     } else if (a->view == V_GENRES) {
-        uint32_t gi = (uint32_t)a->ls[V_GENRES].sel;
-        if (gi >= a->cr[CK_GENRE].n) return;
+        int r = a->ls[V_GENRES].sel;
+        if (r < 0 || r >= a->n_crate_rows || a->crate_rows[r] < 0) return;
+        uint32_t gi = (uint32_t)a->crate_rows[r];
         set_tracks(a, TK_GENRE, crate_str(&a->cr[CK_GENRE], a->cr[CK_GENRE].tab[gi].name));
         load_crate(a, CK_GENRE, gi, TRACKS_MAX);
         push(a, V_TRACKS);
@@ -3629,7 +3624,7 @@ static void app_event_in(app *a, ui_ev e)
             else open_sheet(a, SH_TRACK, focused_track(a));
         }
         break;
-    case V_EXPLORE: case V_GENRES:
+    case V_EXPLORE:
         if (e.k == K_SCROLL) list_scroll(&a->ls[a->view], e.d);
         else if (e.k == K_PLAY) crates_select(a);
         break;
@@ -3638,9 +3633,9 @@ static void app_event_in(app *a, ui_ev e)
         else if (e.k == K_PLAY) saved_open(a, a->ls[V_SAVED].sel);
         else if (e.k == K_PLAY_LONG) saved_forget(a, a->ls[V_SAVED].sel);
         break;
-    case V_OST:
+    case V_OST: case V_GENRES:
         if (e.k == K_SCROLL) {
-            list_state *l = &a->ls[V_OST];
+            list_state *l = &a->ls[a->view];
             int d = e.d > 0 ? 1 : -1, steps = abs(e.d);
             for (int k = 0; k < steps; k++) {
                 int s = l->sel + d;

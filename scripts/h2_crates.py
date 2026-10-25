@@ -4,10 +4,14 @@ the device shows the same shelves, soundtracks and genres (docs/H2_APP_PLAN.md).
   explore.bin   Explore shelves (server.explore's pools, uncapped): fresh finds, deep cuts,
                 forgotten favourites, taste-ranked. At each visit the device drops what's been
                 played (or disliked) since and lists the rest; its strip shows 12 of the best.
-  osts.bin      Soundtrack crates (server._ost_index: curated names, franchise sections,
-                album order), restricted to what is on the card.
-  genres.bin    Genre crates (server.genre_of), biggest first, 'unlabeled' last; members
-                in pack (artist, title) order.
+  osts.bin      Soundtrack crates from data/song_labels.tsv (song_labels.soundtracks: each
+                game series a section, its games in release order, then '<series>: other
+                games' and '<series>: remixes & covers'; More games, Anime, Film & TV last).
+                Without song_labels.tsv: server._ost_index (title parse + ost_catalog.json).
+  genres.bin    Genre crates from song_labels.genres (one genre per song: game music by
+                sound, chip music by chip, anime/film, everything else by style), under
+                section dividers; a genre's songs most played first. Without
+                song_labels.tsv: server.genre_of (artist -> genre), 'unlabeled' last.
   genre_of.bin  u8 per pack track: index into genres.bin (station fencing), 255 = none.
   search.bin    word-prefix index for letter-by-letter search (see build_search).
 
@@ -32,6 +36,7 @@ import struct
 import sys
 import time
 import unicodedata
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -127,8 +132,51 @@ def build_explore(out_dir, vids):
     return rep
 
 
+# ----------------------------------------------------------------------------- labels
+def _labels(vids, pack_dir):
+    """card index -> song_labels fields (scripts/song_labels.py), or None when there's no
+    data/song_labels.tsv yet. Songs the labelling pass never saw get style and mood from
+    their nearest labelled neighbours by sound (the pack's own embeddings)."""
+    import song_labels
+    lab = song_labels.load()
+    if not lab:
+        return None
+    by_short = {short_id(v): f for v, f in lab.items()}
+    facts = {i: by_short[v] for i, v in enumerate(vids) if v in by_short}
+    missing = [i for i in range(len(vids)) if i not in facts]
+    if missing:
+        E = np.fromfile(Path(pack_dir) / "embeddings.f16", dtype="<f2").reshape(len(vids), -1)
+        E = E.astype("float32")
+        E /= np.linalg.norm(E, axis=1, keepdims=True) + 1e-9
+        facts.update(song_labels.fill_by_sound(missing, facts, E))
+        print(f"  labels: {len(vids) - len(missing)} from the pass, {len(missing)} by sound")
+    return facts
+
+
+def _listens(vids):
+    """card index -> times played (YouTube Music history + the players' plays)"""
+    import csv
+    idx = {v: i for i, v in enumerate(vids)}
+    out = {}
+    p = ROOT / "data" / "listens.csv"
+    if p.exists():
+        for r in csv.DictReader(open(p, encoding="utf-8-sig")):
+            i = idx.get(short_id(r["video_id"]))
+            if i is not None:
+                out[i] = out.get(i, 0) + 1
+    con = sqlite3.connect(f"file:{(ROOT / 'data' / 'library.db').as_posix()}?mode=ro", uri=True)
+    for vid, n in con.execute("SELECT video_id, COUNT(*) FROM plays WHERE event='play' GROUP BY video_id"):
+        i = idx.get(short_id(vid))
+        if i is not None:
+            out[i] = out.get(i, 0) + n
+    con.close()
+    return out
+
+
 # ----------------------------------------------------------------------------- OSTs
-def build_osts(out_dir, vids, recs):
+def build_osts(out_dir, vids, recs, facts=None, listens=None):
+    if facts is not None:
+        return build_osts_labelled(out_dir, vids, recs, facts, listens or {})
     srv = _server()
     idx = {v: i for i, v in enumerate(vids)}
     with srv.app.app_context():
@@ -147,8 +195,28 @@ def build_osts(out_dir, vids, recs):
     return rep
 
 
+def build_osts_labelled(out_dir, vids, recs, facts, listens):
+    import song_labels
+    con = sqlite3.connect(f"file:{(ROOT / 'data' / 'library.db').as_posix()}?mode=ro", uri=True)
+    idx = {v: i for i, v in enumerate(vids)}
+    rows = {}
+    for vid, title, track_no, album in con.execute("SELECT video_id, title, track_no, album FROM tracks"):
+        i = idx.get(short_id(vid))
+        if i is not None:
+            rows[i] = (title or "", int(recs[i, 5] & 0xFFFF), track_no, (album or "").strip())
+    con.close()
+    crates = song_labels.soundtracks([i for i in range(len(vids)) if i in rows], facts, rows, listens)
+    rep = write_crates(out_dir / "osts.bin", crates)
+    secs = Counter(c["section"] for c in crates)
+    print(f"  osts: {len(crates)} soundtracks, {sum(len(c['members']) for c in crates)} songs, "
+          f"{len(secs)} sections ({', '.join(f'{k} {n}' for k, n in list(secs.items())[:8])} ...)")
+    return rep
+
+
 # ----------------------------------------------------------------------------- genres
-def build_genres(out_dir, vids, recs, strings):
+def build_genres(out_dir, vids, recs, strings, facts=None, listens=None):
+    if facts is not None:
+        return build_genres_labelled(out_dir, vids, recs, facts, listens or {})
     srv = _server()
 
     def s_at(off):
@@ -167,6 +235,29 @@ def build_genres(out_dir, vids, recs, strings):
         gid[by[g]] = k
     (out_dir / "genre_of.bin").write_bytes(gid.tobytes())
     print(f"  genres: {len(names)} (" + ", ".join(f"{g} {len(by[g])}" for g in names[:6]) + " ...)")
+    return rep
+
+
+def build_genres_labelled(out_dir, vids, recs, facts, listens):
+    """One genre per song (song_labels.genres), listed by section (game music split by
+    sound, chip music by chip, anime/film, everything else), biggest first in a section;
+    a genre's songs most played first."""
+    import song_labels
+    g = song_labels.genres(facts)
+    by = {}
+    for i in range(len(vids)):
+        by.setdefault(g.get(i, "Other"), []).append(i)
+    sec = {n: song_labels.section_of(n) for n in by}
+    names = sorted(by, key=lambda n: (song_labels.SECTION_ORDER.index(sec[n]), n == "Other", -len(by[n]), n))
+    crates = [{"name": n, "section": sec[n],
+               "members": sorted(by[n], key=lambda i: (-listens.get(i, 0), i)),
+               "seconds": int(sum(int(recs[i, 5] & 0xFFFF) for i in by[n]))} for n in names]
+    rep = write_crates(out_dir / "genres.bin", crates)
+    gid = np.full(len(vids), 255, dtype="u1")
+    for k, n in enumerate(names[:255]):
+        gid[by[n]] = k
+    (out_dir / "genre_of.bin").write_bytes(gid.tobytes())
+    print(f"  genres: {len(names)} (" + ", ".join(f"{n} {len(by[n])}" for n in names) + ")")
     return rep
 
 
@@ -227,9 +318,11 @@ def build_all(out_dir, pack_dir, db_path):
     out_dir, pack_dir = Path(out_dir), Path(pack_dir)
     vids, recs, strings = read_pack(pack_dir)
     random.seed(1)
+    facts = _labels(vids, pack_dir)
+    listens = _listens(vids) if facts is not None else None
     return {"explore": build_explore(out_dir, vids),
-            "osts": build_osts(out_dir, vids, recs),
-            "genres": build_genres(out_dir, vids, recs, strings),
+            "osts": build_osts(out_dir, vids, recs, facts, listens),
+            "genres": build_genres(out_dir, vids, recs, strings, facts, listens),
             "search": build_search(out_dir, vids, recs, strings, db_path)}
 
 
