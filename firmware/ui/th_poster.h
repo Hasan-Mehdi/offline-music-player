@@ -364,9 +364,12 @@ static void pa_tags(app *a, gfx *g, float x, int cur, float t)
         int sym = kind == RI_BUDS ? SYM_BUDS : kind == RI_CAR ? SYM_CAR : kind == RI_PAIR ? SYM_BT : SYM_PHONES;
         float w = 28, h = 15, y = 4;
         const char *verb = rack_verb(a, k);
-        if (foc) {
-            float e = ez_out(ez_seg(t, 0, 200));
-            w += e * (12 + text_w(F(a, F_BOLD11), nm, 0) + text_w(F(a, F_MONO10), verb, 0));
+        if (foc) {                                       /* clear of the battery and the tags after it */
+            float e = ez_out(ez_seg(t, 0, 200)), room = LCD_W - 66 - x - 33 * (nr - 1 - k) - w;
+            float wn = 6 + text_w(F(a, F_BOLD11), nm, 0), wv = 7 + text_w(F(a, F_MONO10), verb, 0);
+            if (wn + wv > room) verb = "";               /* no room for what Play does: the name alone */
+            float add = wn + (verb[0] ? wv : 0) + 4;
+            w += e * (add < room ? add : room);
         }
         px16 bg = p->paper, fg = p->ink, edge = p->ink;
         if (foc) { bg = p->blue; fg = p->paper; }
@@ -383,7 +386,7 @@ static void pa_tags(app *a, gfx *g, float x, int cur, float t)
         if (foc && w > 60) {
             g_clip(g, (int)x, 0, (int)(x + w - 4), 24);
             int nw = txt(a, g, F_BOLD11, (int)x + 25, (int)y + 11, nm, fg, 0);
-            txt(a, g, F_MONO10, (int)x + 25 + nw + 7, (int)y + 11, verb, mix565(fg, bg, 90), 0);
+            if (verb[0]) txt(a, g, F_MONO10, (int)x + 25 + nw + 7, (int)y + 11, verb, mix565(fg, bg, 90), 0);
             g_noclip(g);
         }
         x += w + 5;
