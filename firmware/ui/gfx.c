@@ -1,4 +1,6 @@
 #include "gfx.h"
+#include <stdio.h>
+#include <string.h>
 #include "fx.h"
 
 void g_init(gfx *g, px16 *px, int w, int h, int stride)
@@ -29,9 +31,58 @@ static int clip_rect(const gfx *g, int *x, int *y, int *w, int *h)
     return 1;
 }
 
+text_audit *g_ta;
+
+void ta_text(const gfx *g, const char *s)
+{
+    if (g->px != g_ta->fb) { g_ta->cur = 0; return; }
+    if (g_ta->n < TA_MAX - 1) g_ta->n++;
+    g_ta->cur = g_ta->n;
+    g_ta->inked[g_ta->cur] = 0;
+    snprintf(g_ta->str[g_ta->cur], sizeof g_ta->str[0], "%s", s);
+}
+
+void ta_ink(const gfx *g, int x, int y)
+{
+    if (!g_ta->cur || x < 0 || y < 0 || x >= LCD_W || y >= LCD_H) return;
+    uint16_t *o = &g_ta->own[y * LCD_W + x];
+    if (*o && *o != g_ta->cur && strcmp(g_ta->str[*o], g_ta->str[g_ta->cur]) && g_ta->hit)
+        g_ta->hit(g_ta->str[*o], g_ta->str[g_ta->cur], x, y);
+    if (*o != g_ta->cur) g_ta->inked[g_ta->cur]++;
+    *o = (uint16_t)g_ta->cur;
+    (void)g;
+}
+
+void ta_snap(const gfx *g, int x, int y, int w, int h)
+{
+    if (g->px != g_ta->fb) return;
+    for (int j = y < 0 ? 0 : y; j < y + h && j < LCD_H; j++)
+        for (int i = x < 0 ? 0 : x; i < x + w && i < LCD_W; i++) g_ta->snap[j * LCD_W + i] = g->px[j * g->stride + i];
+}
+
+void ta_shape(const gfx *g, int x, int y, int w, int h, const char *name)
+{
+    if (g->px != g_ta->fb) return;
+    ta_text(g, name);
+    for (int j = y < 0 ? 0 : y; j < y + h && j < LCD_H; j++)
+        for (int i = x < 0 ? 0 : x; i < x + w && i < LCD_W; i++)
+            if (g->px[j * g->stride + i] != g_ta->snap[j * LCD_W + i]) ta_ink(g, i, j);
+    g_ta->cur = 0;
+}
+
+void ta_wipe(const gfx *g, int x, int y, int w, int h)
+{
+    if (g->px != g_ta->fb) return;
+    for (int j = y; j < y + h; j++)
+        if (j >= 0 && j < LCD_H)
+            for (int i = x; i < x + w; i++)
+                if (i >= 0 && i < LCD_W) g_ta->own[j * LCD_W + i] = 0;
+}
+
 void g_fill(gfx *g, int x, int y, int w, int h, px16 c)
 {
     if (!clip_rect(g, &x, &y, &w, &h)) return;
+    if (g_ta) ta_wipe(g, x, y, w, h);
     for (int j = 0; j < h; j++) {
         px16 *p = g->px + (y + j) * g->stride + x;
         for (int i = 0; i < w; i++) p[i] = c;
@@ -51,6 +102,7 @@ void g_blit(gfx *g, const px16 *src, int sw, int sh, int x, int y)
 {
     int cx = x, cy = y, w = sw, h = sh;
     if (!clip_rect(g, &cx, &cy, &w, &h)) return;
+    if (g_ta) ta_wipe(g, cx, cy, w, h);
     for (int j = 0; j < h; j++) {
         const px16 *s = src + (cy - y + j) * sw + (cx - x);
         px16 *p = g->px + (cy + j) * g->stride + cx;
@@ -82,6 +134,7 @@ void g_blit_scaled(gfx *g, const px16 *src, int sw, int sh, int x, int y, int dw
 {
     if (dw == sw && dh == sh) { g_blit(g, src, sw, sh, x, y); return; }
     int cx = x, cy = y, w = dw, h = dh;
+    if (g_ta) ta_wipe(g, x, y, dw, dh);
     if (!clip_rect(g, &cx, &cy, &w, &h)) return;
     int32_t su = (sw << 16) / dw, sv = (sh << 16) / dh;   /* texels per px, Q16 */
     for (int j = 0; j < h; j++) {
@@ -212,6 +265,7 @@ void g_convex(gfx *g, const int32_t *xy, int n, px16 c)
             }
             if (dmin < -8) continue;
             p[x] = blend565(p[x], c, edge_cov(dmin));
+            if (g_ta && dmin > 8) ta_wipe(g, x, y, 1, 1);
         }
     }
 }

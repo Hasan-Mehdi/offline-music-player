@@ -37,10 +37,45 @@ static void key(key_kind k, int d)
     run(16);
 }
 
+/* SHOTS_AUDIT: each shot also says where text lands on other text (gfx.h text_audit) */
+static text_audit TA;
+static char ta_seen[64][100];
+static int ta_n;
+static void ta_hit(const char *under, const char *over, int x, int y)
+{
+    char k[100];
+    snprintf(k, sizeof k, "\"%.40s\" under \"%.40s\"", under, over);
+    for (int i = 0; i < ta_n; i++) if (!strcmp(ta_seen[i], k)) return;
+    if (ta_n < 64) snprintf(ta_seen[ta_n++], sizeof ta_seen[0], "%s", k);
+    printf("    OVERLAP %s at %d,%d\n", k, x, y);
+}
+
 static void shot(const char *name)
 {
     char p[600];
+    if (getenv("SHOTS_AUDIT")) {
+        memset(TA.own, 0, sizeof TA.own);
+        TA.n = TA.cur = 0;
+        TA.fb = fb;
+        TA.hit = ta_hit;
+        ta_n = 0;
+        g_ta = &TA;
+        printf("  [%s]\n", name);
+    }
     app_draw(A, &G);
+    if (g_ta) {                                        /* text mostly drawn over by what came after */
+        static uint16_t left[TA_MAX];
+        memset(left, 0, sizeof left);
+        for (int i = 0; i < LCD_W * LCD_H; i++) if (TA.own[i]) left[TA.own[i]]++;
+        for (int i = 1; i <= TA.n; i++) {
+            if (TA.inked[i] < 20 || left[i] * 10 >= TA.inked[i] * 6 || TA.str[i][0] == '<') continue;
+            int shown = 0;
+            for (int j = 1; j <= TA.n && !shown; j++)
+                shown = j != i && !strcmp(TA.str[j], TA.str[i]) && left[j] * 10 >= TA.inked[j] * 6;
+            if (!shown) printf("    COVERED \"%.40s\": %d of %d pixels left\n", TA.str[i], left[i], TA.inked[i]);
+        }
+    }
+    g_ta = NULL;
     snprintf(p, sizeof p, "%s/%s.png", out_dir, name);
     plat_host_png(p, fb, LCD_W, LCD_H, 1);
     snprintf(p, sizeof p, "%s/%s@2x.png", out_dir, name);

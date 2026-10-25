@@ -34,6 +34,26 @@ static inline px16 blend565(px16 d, px16 s, int a)    /* a: 0..256 */
 /* mix two colours (t 0..256 towards b) -- for faded text etc. */
 static inline px16 mix565(px16 a, px16 b, int t) { return blend565(a, b, t); }
 
+/* Text over text, found on the PC (firmware/host/coda_shots.c SHOTS_AUDIT): which string
+ * inked each pixel of the screen; fills and pictures wipe it. NULL on the device, where it
+ * costs one test per string and per fill. */
+#define TA_MAX 4096
+typedef struct {
+    const px16 *fb;                          /* the screen; drawing elsewhere isn't watched */
+    uint16_t own[LCD_W * LCD_H];             /* which string, 0 = none */
+    char str[TA_MAX][48];
+    uint16_t inked[TA_MAX];                  /* pixels each string inked (to see what's left of it) */
+    px16 snap[LCD_W * LCD_H];                /* the screen before a symbol, to see what it drew */
+    int n, cur;
+    void (*hit)(const char *under, const char *over, int x, int y);
+} text_audit;
+extern text_audit *g_ta;
+void ta_text(const gfx *g, const char *s);    /* a string starts */
+void ta_ink(const gfx *g, int x, int y);      /* one of its pixels, inked */
+void ta_wipe(const gfx *g, int x, int y, int w, int h);
+void ta_snap(const gfx *g, int x, int y, int w, int h);                       /* before a shape */
+void ta_shape(const gfx *g, int x, int y, int w, int h, const char *name);   /* after: what it changed */
+
 void g_init(gfx *g, px16 *px, int w, int h, int stride);
 void g_clip(gfx *g, int x0, int y0, int x1, int y1);
 void g_noclip(gfx *g);

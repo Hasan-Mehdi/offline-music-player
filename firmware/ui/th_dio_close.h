@@ -339,9 +339,15 @@ static void dio_header(app *a, gfx *g, int sec, const char *title, const char *r
     txt_fit(a, g, F_SEMI12, 36, 20, t, 170, RP.ink, 0);
     int bl = px_battery(a, g, LCD_W - 8, 17, sec == SEC_LIBRARY ? RP_DAY.cream : RP.wink);
     px_time(a, g, bl - 10, 17, sec == SEC_LIBRARY ? RP_DAY.cream : RP.wink);
-    if (right)                                            /* left of the time, not under it */
-        { char s[16]; clock_text(s, sizeof s);
-          txt_right(a, g, F_MONO10, bl - 10 - text_w(F(a, F_MONO10), s, 0) - 10, 17, right, RP.wsub); }
+    if (right) {                      /* between the tag and the time, shortened to fit, or not at all */
+        char s[16], r[64];
+        clock_text(s, sizeof s);
+        int xr = bl - 10 - text_w(F(a, F_MONO10), s, 0) - 10, room = xr - (3 + 36 + tw + 10 + 8);
+        if (room >= 40) {
+            text_fit(F(a, F_MONO10), right, room, 0, r, sizeof r);
+            txt_right(a, g, F_MONO10, xr, 17, r, RP.wsub);
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ rows, labels, buttons */
@@ -351,8 +357,11 @@ static row_ink dio_row(app *a, gfx *g, int y, int h, int state)
     if (state & ROW_FOCUS) {                             /* the parchment tag, sliding to it */
         float cy = cursor_y(a, y);
         int top = (int)lrintf(cy);
+        int sv[2];
+        cursor_clip(g, y, y + h + 2, sv);                 /* its shadow too */
         dio_tag(g, 6, top + 1, LCD_W - 14, h - 2);
         if (state & ROW_ADJ) g_fill(g, 7, top + 2, 4, h - 4, H(0xe2732a));
+        cursor_unclip(g, sv);
         ck_pointer(g, 0, top + h / 2, a->now_ms, RP.walnut_d, RP.cream);
         if (cy > y - 8 && cy < y + 8) { k.fg = RP.ink; k.sub = RP.sub; k.note = RP.ink; k.accent = RP.ink; k.on = 1; }
         return k;

@@ -1376,6 +1376,8 @@ static void dio_vibe(app *a, gfx *g, uint32_t now, int playing)
     }
 }
 
+static int dio_plate_l1, dio_plate_r0 = LCD_W;   /* where the time's plate ends, the batteries' begins */
+
 /* a dark plate across the top, x0..x1, its corners cut on the grid */
 static void dio_plate(gfx *g, int x0, int x1)
 {
@@ -1392,14 +1394,17 @@ static void dio_figures(app *a, gfx *g)
     const px16 ink = H(0xf4eee2);
     px_mono = F_MONO12;
     int l = px_battery(a, g, LCD_W - 8, 13, ink);          /* where it reaches; then the plate, then it again */
+    dio_plate_r0 = LCD_W;
     if (l < LCD_W - 8) {
         dio_plate(g, l - 6, LCD_W);
         px_battery(a, g, LCD_W - 8, 13, ink);
+        dio_plate_r0 = (l - 6) & ~1;
     }
     char s[16];
     clock_text(s, sizeof s);
     int tw = text_w(F(a, F_MONO12), s, 0);
     dio_plate(g, 8, 8 + tw + 12);
+    dio_plate_l1 = 8 + tw + 12;
     px_time(a, g, 8 + 6 + tw, 13, ink);
     px_mono = F_MONO10;
 }
@@ -1447,6 +1452,7 @@ static void dio_pick_tag(app *a, gfx *g, int cur, const dpose *p, uint32_t now)
     int gx = 2 * tx + 10 + w > LCD_W - 4 ? LCD_W - 4 - w : 2 * tx + 10, gy = 2 * ty - 22;
     int px = 2 * tx - 4, py = 2 * ty - 8;
     if (gy < 2) gy = 2;
+    if (gy < 20 && (gx < dio_plate_l1 + 2 || gx + w > dio_plate_r0 - 2)) gy = 20;   /* under the time's or the batteries' plate */
     if (p->pose != DP_WALK && p->pose != DP_LEAP && dcat_box(p, b)) {
         if (gx < 2 * b[2] && gx + w > 2 * b[0] && gy < 2 * b[3] && gy + 18 > 2 * b[1]) {
             gx = 2 * b[0] - w - 4;

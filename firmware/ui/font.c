@@ -214,6 +214,7 @@ static void draw_glyph(gfx *gx, const cgf_glyph *g, const uint8_t *bits, int x, 
             int nib = bits[j * stride + i / 2];
             nib = (i & 1) ? (nib & 15) : (nib >> 4);
             if (nib) row[px] = blend565(row[px], col, nib == 15 ? 256 : nib * 17);
+            if (nib >= 8 && g_ta) ta_ink(gx, px, py);
         }
     }
 }
@@ -224,6 +225,7 @@ int text_draw(gfx *gx, const font *f, int x_q4, int y, const char *s, px16 c, in
     uint32_t cp;
     const cgf_glyph *g;
     const uint8_t *bits;
+    if (g_ta) ta_text(gx, s);
     while ((cp = utf8_next(&s)) != 0) {
         int adv = glyph_adv(f, cp, &g, &bits);
         int px = (x_q4 + 8) >> 4;

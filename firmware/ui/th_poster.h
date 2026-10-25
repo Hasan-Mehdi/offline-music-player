@@ -181,7 +181,10 @@ static row_ink poster_row(app *a, gfx *g, int y, int h, int state)
         float cy = cursor_y(a, y);
         px16 sec_bg = pcol(a, poster_style(view_sec(a)).bg);
         px16 slab = state & ROW_ADJ ? p->blue : p->ink;       /* being turned: Klein blue */
+        int sv[2];
+        cursor_clip(g, y, y + h + 4, sv);                 /* its shadow too */
         p_slab(g, 3, cy, LCD_W - 3, (float)h, slab, slab == p->blue || sec_bg == p->blue ? p->ink : p->blue, 4);
+        cursor_unclip(g, sv);
         if (cy > y - 8 && cy < y + 8) {
             k.fg = p->paper; k.sub = p->strip_sub; k.note = p->paper; k.accent = p->paper; k.on = 1;
         } else g_fill(g, 0, y + h - 1, LCD_W, 1, p->rule);

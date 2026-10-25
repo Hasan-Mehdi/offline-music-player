@@ -1008,6 +1008,8 @@ static const char *const G_NAME[G_COUNT] = { "Sleep", "Sound", "Screen", "Theme"
 
 static int view_sec(app *a);
 static float cursor_y(app *a, int target);
+static void cursor_clip(gfx *g, int y0, int y1, int save[2]);
+static void cursor_unclip(gfx *g, const int save[2]);
 static int menu_item_at(const app *a, int pos);
 static void draw_nowbar(app *a, gfx *g);
 
@@ -1422,6 +1424,17 @@ static float cursor_y(app *a, int target)
     return a->cur_y;
 }
 
+/* the cursor drawn only on its own row, from y0 to y1 (inside the clip there is): sliding
+ * across the rows it covered their words while the wheel turned (the user, 10-25) */
+static void cursor_clip(gfx *g, int y0, int y1, int save[2])
+{
+    save[0] = g->cy0; save[1] = g->cy1;
+    if (y0 > g->cy0) g->cy0 = y0 < g->cy1 ? y0 : g->cy1;
+    if (y1 < g->cy1) g->cy1 = y1 > g->cy0 ? y1 : g->cy0;
+}
+
+static void cursor_unclip(gfx *g, const int save[2]) { g->cy0 = save[0]; g->cy1 = save[1]; }
+
 /* one track row: [its number,] the cover, title, artist, a right-hand note (the duration
  * unless given) */
 static void track_row(app *a, gfx *g, int y, uint32_t idx, int foc, int live, int dim,
@@ -1552,17 +1565,18 @@ static void draw_wheel(app *a, gfx *g)
         txt_right(a, g, F_MONO10, 316, 233, pos, p->sub);
     } else {
         wheel_draw(g, p, &WHEEL_B, &f);
+        draw_status(a, g, 316, 12);
+        txt(a, g, F_MONO10, 4, 12, pos, p->sub, 0);
         if (focused >= 0) {
             const char *title, *artist;
             if (pool_text(a, focused, &title, &artist)) {
                 char up[TEXT_LINE_MAX * 2];
                 utf8_upper(title, up, sizeof up);
-                txt_center(a, g, F_POSTER18, 160, 24, up, 236, p->ink, T_TRACK(-5));
-                txt_center(a, g, F_SEMI12, 160, 41, artist, 236, p->blue, 0);
+                /* a line under the count and the time: a long title ran into them */
+                txt_center(a, g, F_POSTER18, 160, 29, up, 236, p->ink, T_TRACK(-5));
+                txt_center(a, g, F_SEMI12, 160, 45, artist, 236, p->blue, 0);
             }
         }
-        draw_status(a, g, 316, 12);
-        txt(a, g, F_MONO10, 4, 12, pos, p->sub, 0);
         if (live) txt(a, g, F_MONO10, 4, 233, live, p->red, 0);
     }
 }

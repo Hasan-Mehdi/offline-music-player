@@ -77,7 +77,18 @@ static void disc_above(gfx *g, float cx, float cy, float r, float y_cut, px16 c)
     g->cy1 = s1;
 }
 
+static void sym_draw_(gfx *g, int kind, float cx, float cy, float s, px16 fg, px16 bg, px16 acc, float u);
+
 void sym_draw(gfx *g, int kind, float cx, float cy, float s, px16 fg, px16 bg, px16 acc, float u)
+{
+    if (!g_ta) { sym_draw_(g, kind, cx, cy, s, fg, bg, acc, u); return; }
+    int x = (int)(cx - s * .6f) - 1, y = (int)(cy - s * .6f) - 1, w = (int)(s * 1.2f) + 3;
+    ta_snap(g, x, y, w, w);
+    sym_draw_(g, kind, cx, cy, s, fg, bg, acc, u);
+    ta_shape(g, x, y, w, w, "<symbol>");
+}
+
+static void sym_draw_(gfx *g, int kind, float cx, float cy, float s, px16 fg, px16 bg, px16 acc, float u)
 {
     if (!acc) acc = fg;
     switch (kind) {
