@@ -117,10 +117,8 @@ static int px_battery(app *a, gfx *g, int x_right, int yb, px16 ink)
 /* the time in digits, left of the battery (Diorama's shelf clock is too small to read) */
 static void px_time(app *a, gfx *g, int x_right, int yb, px16 ink)
 {
-    int h, m;
-    char s[8];
-    plat_clock(&h, &m);
-    snprintf(s, sizeof s, "%02d:%02d", h, m);
+    char s[16];
+    clock_text(s, sizeof s);
     txt_right(a, g, px_mono, x_right, yb, s, ink);
 }
 

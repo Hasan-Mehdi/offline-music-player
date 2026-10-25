@@ -1396,8 +1396,11 @@ static void dio_figures(app *a, gfx *g)
         dio_plate(g, l - 6, LCD_W);
         px_battery(a, g, LCD_W - 8, 13, ink);
     }
-    dio_plate(g, 62 - text_w(F(a, F_MONO12), "00:00", 0) - 6, 68);
-    px_time(a, g, 62, 13, ink);
+    char s[16];
+    clock_text(s, sizeof s);
+    int tw = text_w(F(a, F_MONO12), s, 0);
+    dio_plate(g, 8, 8 + tw + 12);
+    px_time(a, g, 8 + 6 + tw, 13, ink);
     px_mono = F_MONO10;
 }
 

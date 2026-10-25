@@ -959,12 +959,26 @@ static int draw_battery(app *a, gfx *g, int x_right, int y_base)
     return w;
 }
 
+/* the time as the user reads it: 12-hour, "6:38 pm" (the user, 10-25: not military) */
+static void hour12(int h, int *h12, const char **ampm)
+{
+    *h12 = h % 12 ? h % 12 : 12;
+    *ampm = h < 12 ? "am" : "pm";
+}
+
+static void clock_text(char *s, size_t n)
+{
+    int h, m, h12;
+    const char *ap;
+    plat_clock(&h, &m);
+    hour12(h, &h12, &ap);
+    snprintf(s, n, "%d:%02d %s", h12, m, ap);
+}
+
 static void draw_status(app *a, gfx *g, int x_right, int y)
 {
     char s[16];
-    int h, m;
-    plat_clock(&h, &m);
-    snprintf(s, sizeof s, "%02d:%02d", h, m);
+    clock_text(s, sizeof s);
     int bw = draw_battery(a, g, x_right, y);
     txt_right(a, g, F_MONO10, x_right - (bw ? bw + 8 : 0), y, s, P(a)->sub);
 }
@@ -2342,7 +2356,6 @@ static void setting_value(app *a, int r, char *o, size_t n)
         }
         return;
     }
-    int ch, cm;
     switch (r) {
     case SR_THEME: snprintf(o, n, "%s", a->night_mode < 0 ? "auto (dusk to dawn)" : a->night_mode ? "night" : "day"); break;
     case SR_LAYOUT: snprintf(o, n, "%s", a->layout_b ? "B: dial" : "A: full wheel"); break;
@@ -2351,7 +2364,7 @@ static void setting_value(app *a, int r, char *o, size_t n)
     case SR_VIZ: snprintf(o, n, "%s", a->viz_on ? "on" : "off"); break;
     case SR_AUTOPLAY: snprintf(o, n, "%s", a->autoplay_on ? "on" : "off"); break;
     case SR_KEEP: snprintf(o, n, "%s", a->keep_playing ? "after exit" : "only in Coda"); break;
-    case SR_CLOCK: plat_clock(&ch, &cm); snprintf(o, n, "%02d:%02d", ch, cm); break;
+    case SR_CLOCK: clock_text(o, (size_t)n); break;
     case SR_BT: {
         const plat_bt *b = &a->bt;
         if (b->radio == BTR_STARTING) snprintf(o, n, "starting");
@@ -2620,7 +2633,8 @@ static void draw_clock(app *a, gfx *g)
     const palette *p = P(a);
     draw_header(a, g, "Clock", NULL);
     char f[5][8];
-    snprintf(f[0], 8, "%02d", a->ck[0]); snprintf(f[1], 8, "%02d", a->ck[1]);
+    { int h12; const char *ap; hour12(a->ck[0], &h12, &ap); snprintf(f[0], 8, "%d%s", h12, ap); }
+    snprintf(f[1], 8, "%02d", a->ck[1]);
     snprintf(f[2], 8, "%02d", a->ck[2]); snprintf(f[3], 8, "%02d", a->ck[3]);
     snprintf(f[4], 8, "%04d", a->ck[4]);
     /* time big, date under it, the field being set printed in ink on paper */

@@ -340,7 +340,8 @@ static void dio_header(app *a, gfx *g, int sec, const char *title, const char *r
     int bl = px_battery(a, g, LCD_W - 8, 17, sec == SEC_LIBRARY ? RP_DAY.cream : RP.wink);
     px_time(a, g, bl - 10, 17, sec == SEC_LIBRARY ? RP_DAY.cream : RP.wink);
     if (right)                                            /* left of the time, not under it */
-        txt_right(a, g, F_MONO10, bl - 10 - text_w(F(a, F_MONO10), "00:00", 0) - 10, 17, right, RP.wsub);
+        { char s[16]; clock_text(s, sizeof s);
+          txt_right(a, g, F_MONO10, bl - 10 - text_w(F(a, F_MONO10), s, 0) - 10, 17, right, RP.wsub); }
 }
 
 /* ------------------------------------------------------------------ rows, labels, buttons */
