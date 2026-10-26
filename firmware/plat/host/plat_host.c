@@ -18,6 +18,7 @@ void plat_host_init(const char *coda, const char *pack, uint16_t (*duration)(uin
 {
     snprintf(coda_dir, sizeof coda_dir, "%s", coda);
     snprintf(pack_dir, sizeof pack_dir, "%s", pack);
+    if (getenv("SHOTS_EPOCH")) epoch0 = atoll(getenv("SHOTS_EPOCH"));   /* the shots' day: a card's own */
     dur_fn = duration;
 }
 

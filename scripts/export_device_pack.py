@@ -60,8 +60,9 @@ def load_tracks(db_path):
 
 
 def sort_key(s):
-    # casefold + strip accents so ordering matches what a browse list expects
-    s = unicodedata.normalize("NFKD", s or "").casefold()
+    # casefold + strip accents so ordering matches what a browse list expects; trimmed like
+    # the names the pack keeps (" KOHTA YAMAMOTO" sorted before "$horte Cap" but showed as K)
+    s = unicodedata.normalize("NFKD", (s or "").strip()).casefold()
     return "".join(c for c in s if not unicodedata.combining(c))
 
 

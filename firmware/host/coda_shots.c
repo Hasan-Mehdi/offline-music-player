@@ -179,6 +179,34 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    if (getenv("SHOTS_DIO_LISTS")) {                   /* 10-25: Songs and Artists' letter rail, History by day (dl_*) */
+        char nm[64];
+        static const struct { int part; const char *name; int jump[4]; } P[3] = {
+            { 1, "art", { 1, 600, 2500, 100000 } }, { 0, "song", { 1, 9000, 40, 100000 } }, { 4, "hist", { 1, 12, 30, 100000 } },
+        };
+        run(1500);
+        app_set_skin(A, 1);
+        app_set_night(A, 0);
+        plat_host_set_clock(16, 0);
+        for (int i = 0; i < 3; i++) {
+            app_open(A, V_LIBRARY); top(); key(K_SCROLL, P[i].part); run(600);
+            key(K_PLAY, 0); run(1500);
+            snprintf(nm, sizeof nm, "dl_%s_0", P[i].name); shot(nm);
+            for (int k = 0; k < 4; k++) {
+                key(K_SCROLL, P[i].jump[k]); run(50);
+                snprintf(nm, sizeof nm, "dl_%s_%d_mid", P[i].name, k + 1); shot(nm);
+                run(800);
+                snprintf(nm, sizeof nm, "dl_%s_%d", P[i].name, k + 1); shot(nm);
+            }
+        }
+        app_open(A, V_QUEUE); run(1200);
+        shot("dl_queue_empty");
+        app_set_night(A, 1); run(300);
+        app_open(A, V_LIBRARY); top(); key(K_SCROLL, 1); run(600); key(K_PLAY, 0); key(K_SCROLL, 900); run(1500);
+        shot("dl_art_night");
+        printf("ok -> %s\n", out_dir);
+        return 0;
+    }
     if (getenv("SHOTS_DIO_TOUR")) {                    /* 10-25: every Diorama page as it stands (tour_*) */
         char nm[64];
         run(1500);

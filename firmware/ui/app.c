@@ -92,7 +92,12 @@ struct app {
     list_state ls[V_COUNT];
     uint32_t *tracks;
     int n_tracks, tracks_kind, n_actions;
+    uint32_t *hist_when;                  /* History: when each was last played, and */
+    uint16_t *hist_day;                   /* how many times that day (Diorama's days) */
     uint32_t tracks_crate;
+    /* Songs and Artists start past the artists whose names show nothing (lib_blank_name):
+     * the PC sorts them first, an accent mark alone or nothing at all ("" < "a") */
+    uint32_t art_skip, song_skip;
     char tracks_title[112];
     /* crates */
     crates cr[3];
@@ -387,7 +392,7 @@ static void open_view(app *a, int v)
     if (v == V_TRACKS) {
         switch (a->tracks_kind) {
         case TK_LIKED: a->n_tracks = brain_liked(a->tracks, TRACKS_MAX); break;
-        case TK_HISTORY: a->n_tracks = brain_history(a->tracks, TRACKS_MAX); break;
+        case TK_HISTORY: a->n_tracks = brain_history_days(a->tracks, a->hist_when, a->hist_day, TRACKS_MAX); break;
         case TK_SONGS: a->n_tracks = (int)lib_n(a->L); break;     /* virtual: idx == row */
         default: break;
         }
@@ -410,8 +415,48 @@ void app_set_night(app *a, int night) { a->night_mode = night; }
 
 static uint32_t track_at(app *a, int i)
 {
-    return a->tracks_kind == TK_SONGS ? (uint32_t)i : a->tracks[i];
+    uint32_t n = lib_n(a->L);
+    return a->tracks_kind == TK_SONGS ? (n ? ((uint32_t)i + a->song_skip) % n : 0) : a->tracks[i];
 }
+
+/* the Artists list's row i: the artist number (the blank names come last, not first) */
+static uint32_t artist_at(app *a, int i)
+{
+    uint32_t n = lib_n_artists(a->L);
+    return n ? ((uint32_t)i + a->art_skip) % n : 0;
+}
+
+static int artist_row(app *a, uint32_t ar)
+{
+    uint32_t n = lib_n_artists(a->L);
+    return n ? (int)((ar + n - a->art_skip % n) % n) : 0;
+}
+
+/* a name that shows nothing: only spaces, accent marks with no letter under them, zero-width
+ * and filler characters */
+static int blank_name(const char *s)
+{
+    const unsigned char *u = (const unsigned char *)s;
+    while (*u) {
+        uint32_t c = *u;
+        int n = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+        if (n > 1) {
+            c &= 0x3Fu >> (n - 1);
+            for (int k = 1; k < n && u[k]; k++) c = c << 6 | (u[k] & 0x3F);
+        }
+        for (int k = 0; k < n && *u; k++) u++;
+        if (c <= ' ' || c == 0xA0 || c == 0xAD || (c >= 0x300 && c < 0x370) || (c >= 0x483 && c < 0x48A) ||
+            (c >= 0x591 && c < 0x5C8) || (c >= 0x610 && c < 0x61B) || (c >= 0x64B && c < 0x660) || c == 0x670 ||
+            (c >= 0x6D6 && c < 0x6EE) || c == 0x115F || c == 0x1160 || (c >= 0x200B && c < 0x2010) ||
+            (c >= 0x202A && c < 0x202F) || (c >= 0x2060 && c < 0x2065) || c == 0x3000 || c == 0x3164 ||
+            (c >= 0xFE00 && c < 0xFE10) || c == 0xFEFF || c == 0xFFA0)
+            continue;
+        return 0;
+    }
+    return 1;
+}
+
+static const char *artist_name(const char *s) { return blank_name(s) ? "No name" : s; }
 
 /* ------------------------------------------------------------------ the queue */
 static void q_set(app *a, const uint32_t *idx, int n, int start, int src)
@@ -1178,6 +1223,7 @@ static int fit_wrap(app *a, const int *fonts, const int *maxl, int nf, const cha
 #include "th_dio_close.h"
 #include "th_dio_in.h"
 #include "th_dio_crate.h"
+#include "th_dio_lists.h"
 #include "th_anim.h"
 #include "games.h"
 
@@ -1706,17 +1752,20 @@ static void draw_artists(app *a, gfx *g)
     const palette *p = P(a);
     list_state *l = &a->ls[V_ARTISTS];
     l->n = (int)lib_n_artists(a->L);
-    char cnt[24];
-    commas(cnt, sizeof cnt, (uint32_t)l->n);
+    int dio = a->skin == SK_DIO, ly = LIST_Y + (dio ? LR_H : 0);   /* Diorama: the letter rail over it */
+    char cnt[32];
+    list_follow(l, dio ? 5 : 6);
+    if (dio) lr_note(a, 0, l->sel, l->n, cnt, sizeof cnt);
+    else commas(cnt, sizeof cnt, (uint32_t)l->n);
     draw_header(a, g, "Artists", cnt);
-    list_follow(l, 6);
-    g_clip(g, 0, LIST_Y, LCD_W, BAR_Y);
+    if (dio) dio_letter_rail(a, g, 0, l->sel, l->n);
+    g_clip(g, 0, ly, LCD_W, BAR_Y);
     int first = (int)floorf(l->top);
     for (int i = first; i < first + 8 && i < l->n; i++) {
-        int y = LIST_Y + (int)lrintf((i - l->top) * ROW_H);
+        int y = ly + (int)lrintf((i - l->top) * ROW_H);
         if (y + ROW_H < LIST_Y || y > BAR_Y) continue;
         uint32_t fi, c;
-        lib_artist(a->L, (uint32_t)i, &fi, &c);
+        lib_artist(a->L, artist_at(a, i), &fi, &c);
         const lib_track *t = lib_get(a->L, fi);
         int foc = i == l->sel;
         row_ink k = SK(a)->row(a, g, y, ROW_H, foc ? ROW_FOCUS : 0);
@@ -1724,7 +1773,7 @@ static void draw_artists(app *a, gfx *g)
         char cs[16];
         snprintf(cs, sizeof cs, "%u", (unsigned)c);
         int cw = text_w(F(a, F_MONO10), cs, 0);
-        if (t) SK(a)->label(a, g, 12 + ROW_H + 6, y + 20, t->artist, k.fg, 0, LCD_W - ROW_H - 46 - cw);
+        if (t) SK(a)->label(a, g, 12 + ROW_H + 6, y + 20, artist_name(t->artist), k.fg, 0, LCD_W - ROW_H - 46 - cw);
         txt_right(a, g, F_MONO10, LCD_W - 12, y + 20, cs, k.on ? k.note : p->sub);
     }
     g_noclip(g);
@@ -1750,26 +1799,34 @@ static void draw_tracks(app *a, gfx *g)
 {
     const palette *p = P(a);
     list_state *l = &a->ls[V_TRACKS];
+    if (a->skin == SK_DIO && a->tracks_kind == TK_HISTORY) {   /* Diorama: by day (th_dio_lists.h) */
+        dio_history(a, g);
+        draw_nowbar(a, g);
+        return;
+    }
     l->n = a->n_tracks + a->n_actions;
-    char cnt[24];
+    int rail = a->skin == SK_DIO && a->tracks_kind == TK_SONGS, ly = LIST_Y + (rail ? LR_H : 0);
+    char cnt[32];
     commas(cnt, sizeof cnt, (uint32_t)a->n_tracks);
+    /* the actions share the first row, side by side; the songs scroll under them */
+    int na = a->n_actions, strip = na ? 1 : 0;
+    list_state v = { a->n_tracks + strip, l->sel < na ? 0 : l->sel - na + strip, l->top };
+    list_follow(&v, rail ? 5 : 6);
+    l->top = v.top;
+    if (rail) lr_note(a, 1, l->sel, a->n_tracks, cnt, sizeof cnt);
     if (a->tracks_kind == TK_GENRE) {
         char up[TEXT_LINE_MAX];
         utf8_upper(a->tracks_title, up, sizeof up);
         draw_header(a, g, up, cnt);
     } else draw_header(a, g, a->tracks_title, cnt);
-    /* the actions share the first row, side by side; the songs scroll under them */
-    int na = a->n_actions, strip = na ? 1 : 0;
-    list_state v = { a->n_tracks + strip, l->sel < na ? 0 : l->sel - na + strip, l->top };
-    list_follow(&v, 6);
-    l->top = v.top;
-    g_clip(g, 0, LIST_Y, LCD_W, BAR_Y);
+    if (rail) dio_letter_rail(a, g, 1, l->sel, a->n_tracks);
+    g_clip(g, 0, ly, LCD_W, BAR_Y);
     if (a->n_tracks == 0)
-        txt(a, g, F_BODY10, 12, LIST_Y + 22 + strip * ROW_H, a->tracks_kind == TK_LIKED ?
+        txt(a, g, F_BODY10, 12, ly + 22 + strip * ROW_H, a->tracks_kind == TK_LIKED ?
             "Nothing liked yet. Hold play on any song." : "Nothing here yet.", p->sub, 0);
     int first = (int)floorf(v.top);
     for (int r = first; r < first + 8 && r < v.n; r++) {
-        int y = LIST_Y + (int)lrintf((r - v.top) * ROW_H);
+        int y = ly + (int)lrintf((r - v.top) * ROW_H);
         if (y + ROW_H < LIST_Y || y > BAR_Y) continue;
         if (strip && r == 0) {
             int w = (LCD_W - 12) / na;
@@ -2102,8 +2159,8 @@ static void draw_queue(app *a, gfx *g)
     snprintf(cnt, sizeof cnt, a->qn ? "%d of %d" : "empty", a->qpos + 1, a->qn);
     draw_header(a, g, "Queue", cnt);
     if (!a->qn) {
-        txt(a, g, F_BODY10, 8, LIST_Y + ROW_H + 22, "Nothing queued. Play something and autoplay", p->sub, 0);
-        txt(a, g, F_BODY10, 8, LIST_Y + ROW_H + 36, "keeps it going.", p->sub, 0);
+        txt(a, g, F_BODY10, 8, LIST_Y + 2 * ROW_H + 22, "Nothing queued. Play something and autoplay", p->sub, 0);
+        txt(a, g, F_BODY10, 8, LIST_Y + 2 * ROW_H + 36, "keeps it going.", p->sub, 0);
     }
     /* rows: the controls, the songs, Save | Saved; sel runs over each button of a row */
     int vs = l->sel < QROW_SONG ? 0 : l->sel < QROW_SONG + a->qn ? l->sel - 1 : a->qn + 1;
@@ -3103,11 +3160,11 @@ static void go_artist(app *a, uint32_t idx)
     uint32_t ar = lib_artist_of(a->L, idx), fi, c;
     lib_artist(a->L, ar, &fi, &c);
     const lib_track *t = lib_get(a->L, fi);
-    set_tracks(a, TK_ARTIST, t ? t->artist : "Artist");
+    set_tracks(a, TK_ARTIST, t ? artist_name(t->artist) : "Artist");
     a->n_tracks = 0;
     for (uint32_t i = 0; i < c && a->n_tracks < TRACKS_MAX; i++) a->tracks[a->n_tracks++] = fi + i;
     push(a, V_TRACKS);
-    a->ls[V_ARTISTS].sel = (int)ar;
+    a->ls[V_ARTISTS].sel = artist_row(a, ar);
     if (idx >= fi && idx < fi + c) a->ls[V_TRACKS].sel = (int)(idx - fi) + a->n_actions;
 }
 
@@ -3617,9 +3674,9 @@ static void app_event_in(app *a, ui_ev e)
         if (e.k == K_SCROLL) list_scroll(&a->ls[V_ARTISTS], e.d);
         else if (e.k == K_PLAY) {
             uint32_t fi, c;
-            lib_artist(a->L, (uint32_t)a->ls[V_ARTISTS].sel, &fi, &c);
+            lib_artist(a->L, artist_at(a, a->ls[V_ARTISTS].sel), &fi, &c);
             const lib_track *t = lib_get(a->L, fi);
-            set_tracks(a, TK_ARTIST, t ? t->artist : "Artist");
+            set_tracks(a, TK_ARTIST, t ? artist_name(t->artist) : "Artist");
             a->n_tracks = 0;
             for (uint32_t i = 0; i < c && a->n_tracks < TRACKS_MAX; i++) a->tracks[a->n_tracks++] = fi + i;
             push(a, V_TRACKS);
@@ -4055,8 +4112,19 @@ app *app_create(const char *pack_dir, const char *plays_path)
     if (brain_open(pack_dir, plays_path) != 0) { plat_log("brain: pack open failed"); return NULL; }
     a->L = lib_open(brain_pack());
     plat_log("coda: %u tracks, autoplay engine v%d", (unsigned)lib_n(a->L), brain_engine());
+    for (uint32_t ar = 0; ar < lib_n_artists(a->L); ar++) {      /* the blank names, sorted first */
+        uint32_t fi, c;
+        lib_artist(a->L, ar, &fi, &c);
+        const lib_track *t = lib_get(a->L, fi);
+        if (!t || !blank_name(t->artist)) break;
+        a->art_skip++;
+        a->song_skip += c;
+    }
+    if (a->art_skip >= lib_n_artists(a->L)) a->art_skip = a->song_skip = 0;
     plat_repeat_one(0);                  /* Repeat starts off (a saved config.cfg may have kept it) */
     a->tracks = plat_alloc(sizeof(uint32_t) * TRACKS_MAX);
+    a->hist_when = plat_alloc(sizeof(uint32_t) * TRACKS_MAX);
+    a->hist_day = plat_alloc(sizeof(uint16_t) * TRACKS_MAX);
     crates_open(&a->cr[CK_EXPLORE], "explore.bin");
     crates_open(&a->cr[CK_OST], "osts.bin");
     crates_open(&a->cr[CK_GENRE], "genres.bin");
