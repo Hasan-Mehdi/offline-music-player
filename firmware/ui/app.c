@@ -64,6 +64,7 @@ struct app {
     /* wheel */
     uint32_t pool[POOL_N];
     int n_pool, target, layout_b, spun;
+    int art_pending;                     /* the Wheel has covers still to read: another frame soon */
     float s, spin_rate;                   /* spin_rate: detents lately, decaying (a quick turn goes further) */
     uint32_t spin_ms, spin_t;
     /* textures */
@@ -332,7 +333,10 @@ static void wheel_refresh(app *a)
     a->n_pool = brain_wheel(a->pool, POOL_N, (double)plat_now());
     a->s = 0;                                      /* always opens at the top of the list, like the web's */
     a->target = 0;
-    a->spun = 0;
+    /* its song previews as soon as it opens, playing or not (the user, 2026-10-25: "it should
+     * be playing the preview ... until I either choose one or go back") */
+    a->spun = 1;
+    a->spin_ms = a->now_ms - PEEK_AFTER_MS + 250;
 }
 
 static void set_tracks(app *a, int kind, const char *title)
@@ -724,11 +728,14 @@ static int autoplay_fill(app *a, double now)
     if (ahead >= PLAN_LOW) return 0;
     uint32_t plan[PLAN_N];
     char why[160];
+    uint32_t t0 = plat_ms();
     int got = brain_plan(a->cur, a->session, a->n_session - 1, a->q + a->qpos + 1, ahead,
                          BRAIN_OUT_COMPLETE, 0.0f, now, plan, PLAN_N - ahead, why, sizeof why);
+    uint32_t t1 = plat_ms();
     if (!got) return ahead ? 0 : autoplay_add(a, now);
     memcpy(a->why_auto, why, sizeof why);
     for (int i = 0; i < got; i++) q_add(a, plan[i], 0, QS_AUTO);
+    plat_log("radio: planned %d in %u ms, queued in %u ms", got, (unsigned)(t1 - t0), (unsigned)(plat_ms() - t1));
     a->auto_idx = plan[got - 1];
     return got;
 }
@@ -902,13 +909,7 @@ static void peek_back(app *a, int play)
     a->peeking = 0;
     a->peek_ignore_until = a->now_ms + 3000;
     if (!a->peek_was_active || !a->qn) { plat_stop(); a->cur_valid = 0; return; }
-    uint32_t at = a->peek_saved_ms + (a->peek_was_playing ? a->now_ms - a->peek_t0 : 0);
-    uint32_t len = (uint32_t)brain_duration(a->q[a->qpos]) * 1000u;
-    int pos = a->qpos;
-    if (len && at + 3000 > len) {                  /* it would have ended meanwhile */
-        if (pos + 1 < a->qn) { pos++; at = 0; } else at = len > 3000 ? len - 3000 : 0;
-    }
-    plat_play_tracks(a->q, a->qn, pos, at);
+    plat_play_tracks(a->q, a->qn, a->qpos, a->peek_saved_ms);   /* on from where it was (the user, 2026-10-25) */
     if (!a->peek_was_playing && !play) plat_toggle();
 }
 
@@ -1551,7 +1552,9 @@ static void wheel_frame_fill(app *a, wheel_frame *f, int *focused)
     /* a history, not a loop: newest first, nothing before the start or past the end. Covers
      * come off the card a few a frame while it turns, the nearest first (the rest fill in as
      * it slows), so a quick turn isn't held up by reading eleven of them */
-    int budget = fabsf(a->target - a->s) > 1.2f ? 2 : 11;
+    int budget = fabsf(a->target - a->s) > 1.2f ? 2 : 1;      /* still: one a frame, so opening it doesn't
+                                                                 * stall a second on eleven reads (10-25) */
+    a->art_pending = 0;
     for (int j = 0; j <= 10; j++) {
         int dd = j & 1 ? (j + 1) / 2 : -(j / 2), i = b0 + dd;
         if (i < 0 || i >= n) continue;
@@ -1559,6 +1562,7 @@ static void wheel_frame_fill(app *a, wheel_frame *f, int *focused)
         uint32_t song = pool_song(a, i);
         const px16 *t = tex_cached(a, song, ART_M);
         if (!t && budget > 0) { budget--; t = tex_get(a, song, ART_M); }
+        if (!t && song != LIB_NONE) a->art_pending = 1;
         f->tex[dd + 5] = t;
     }
     *focused = n ? fx_clamp(b0, 0, n - 1) : -1;
@@ -3826,8 +3830,6 @@ static void peek_tick(app *a)
     if (!a->peek_on || a->view != V_WHEEL || !a->spun || !a->n_pool || wheel_moving(a) ||
         a->now_ms - a->spin_ms < PEEK_AFTER_MS || plat_input_pending())
         return;
-    if (a->cur_valid && a->ps.active && a->ps.playing) return;   /* a song's on: previews wait for a pause
-                                                                 * (the user, 2026-10-25) */
     uint32_t f = pool_song(a, mod(a->target, a->n_pool));
     if (f == LIB_NONE || (a->cur_valid && f == a->cur)) return;   /* already the playing song */
     a->spun = 0;                                   /* one preview per landing */
@@ -3879,7 +3881,7 @@ int app_tick(app *a, uint32_t now_ms)
 
     if (a->view == V_GAME) return game_tick(a, now_ms);        /* its own frames */
     uint32_t sig = frame_sig(a);
-    if (ui_moving(a)) a->force_full = 1;
+    if (ui_moving(a) || (a->view == V_WHEEL && a->art_pending)) a->force_full = 1;
     if (a->force_full || sig != a->drawn_sig) {
         a->force_full = 0;
         a->drawn_sig = sig;
@@ -3901,7 +3903,7 @@ int app_interval_ms(app *a)
 {
     if (a->charge_mode) return 300;
     if (a->view == V_GAME) return game_interval(a);
-    if (wheel_moving(a)) return 16;
+    if (wheel_moving(a) || (a->view == V_WHEEL && a->art_pending)) return 16;
     if (ui_moving(a)) return 33;                             /* the theme's motion, ~30 fps */
     if (viz_live(a)) return 50;
     if (pet_live(a)) return PET_MS;

@@ -475,6 +475,18 @@ int main(int argc, char **argv)
         printf("ok -> %s\n", out_dir);
         return 0;
     }
+    if (getenv("SHOTS_PEEK")) {                        /* 10-25: the Wheel previews on opening, playing or not; back resumes */
+        run(1500);
+        app_open(A, V_OST); top(); key(K_SCROLL, 6); key(K_PLAY, 0); top();
+        key(K_PLAY, 0); run(5000);
+        printf("-- playing a song, opening the Wheel\n");
+        app_open(A, V_WHEEL); run(1500); shot("peek_open");
+        printf("-- turning it two\n");
+        key(K_SCROLL, 1); key(K_SCROLL, 1); run(1500);
+        printf("-- back\n");
+        key(K_BACK, 0); run(1500);
+        return 0;
+    }
     if (getenv("SHOTS_FRAMETIME")) {                   /* what a full frame costs, page by page (relative: the PC is far faster) */
         static const struct { int skin, view; const char *name; } P[] = {
             { 0, V_MENU, "Sakurai home" }, { 0, V_WHEEL, "Sakurai Wheel" }, { 1, V_MENU, "Diorama home" },

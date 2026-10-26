@@ -1,0 +1,40 @@
+From 0ba2d117cbfdd7d2c232044c20ca87bf53dfec3f Mon Sep 17 00:00:00 2001
+From: Hasan Mehdi <hasanthemehdi@gmail.com>
+Date: Sun, 25 Oct 2026 22:58:34 -0400
+Subject: [PATCH] bt: the switch back to wired logs each step (a freeze there,
+ 2026-10-25)
+
+---
+ apps/bluetooth/bluetooth.c | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/apps/bluetooth/bluetooth.c b/apps/bluetooth/bluetooth.c
+index e8bc3915..b4b3bd5d 100644
+--- a/apps/bluetooth/bluetooth.c
++++ b/apps/bluetooth/bluetooth.c
+@@ -1506,13 +1506,21 @@ static void audio_to_wired(bool pause_it)
+     if (!st_sink_active)
+         return;
+     /* like a phone: headphones gone -> pause rather than carry on out loud */
+-    if (pause_it && (audio_status() & AUDIO_STATUS_PLAY) && !(audio_status() & AUDIO_STATUS_PAUSE)) {
++    /* each step in the log as it goes: 2026-10-25 the player froze here once (earbuds out,
++     * paused, then into the case), after "avrc-tg: down" and before "back on wired" */
++    int s = audio_status();
++    bt_logf("audio: to wired (%s, pcm %s)", (s & AUDIO_STATUS_PAUSE) ? "paused" : (s & AUDIO_STATUS_PLAY) ? "playing" : "stopped",
++            pcm_is_playing() ? "running" : "idle");
++    if (pause_it && (s & AUDIO_STATUS_PLAY) && !(s & AUDIO_STATUS_PAUSE)) {
+         audio_pause();
+         sleep(HZ / 10);         /* let the pause land before the DAC gets the stream */
+     }
+     st_sink_active = false;
++    bt_logf("audio: waking the jack");
+     audiohw_wired_sleep(false);
++    bt_logf("audio: switching the sink");
+     switch_sink(PCM_SINK_BUILTIN);
++    bt_logf("audio: its volume");
+     volume_to_wired();
+     bt_logf("audio: back on wired");
+ }
+-- 
+2.43.0
+
