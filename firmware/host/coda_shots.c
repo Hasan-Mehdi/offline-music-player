@@ -179,6 +179,34 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    if (getenv("SHOTS_DIO_TOUR")) {                    /* 10-25: every Diorama page as it stands (tour_*) */
+        char nm[64];
+        run(1500);
+        app_set_skin(A, 1);
+        app_set_night(A, 0);
+        plat_host_set_clock(16, 0);
+        app_open(A, V_LIBRARY); run(1500);
+        for (int k = 0; k < 6; k++) {                  /* the Library's parts, each opened */
+            app_open(A, V_LIBRARY); top(); key(K_SCROLL, k); run(600);
+            key(K_PLAY, 0); run(1500);
+            snprintf(nm, sizeof nm, "tour_lib%d", k); shot(nm);
+            key(K_SCROLL, 3); run(600);
+            snprintf(nm, sizeof nm, "tour_lib%d_down", k); shot(nm);
+        }
+        static const struct { int view; const char *name; } V[] = {
+            { V_WHEEL, "wheel" }, { V_NOW, "now" }, { V_QUEUE, "queue" }, { V_SAVED, "saved" },
+            { V_BT, "bt" }, { V_CLOCK, "clock" }, { V_KEYS, "keys" },
+        };
+        for (unsigned i = 0; i < sizeof V / sizeof V[0]; i++) {
+            app_open(A, V[i].view); run(1500);
+            snprintf(nm, sizeof nm, "tour_%s", V[i].name); shot(nm);
+        }
+        app_open(A, V_MENU); top(); key(K_SCROLL, 1); run(800);   /* the pothos: Liked */
+        key(K_PLAY, 0); run(1500);
+        shot("tour_liked");
+        printf("ok -> %s\n", out_dir);
+        return 0;
+    }
     if (getenv("SHOTS_CRATE_DIO")) {                   /* 10-25: Diorama's crate of records, by day and night */
         char nm[64];
         run(1500);
