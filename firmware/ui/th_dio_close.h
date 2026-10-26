@@ -232,8 +232,10 @@ static void dio_page(app *a, gfx *g)
     if (key != in_key) {
         gfx b;
         g_init(&b, in_bg, LCD_W, LCD_H, LCD_W);
-        for (int y = 0; y < DH; y++)
+        for (int y = 0; y < DH; y++) {
             for (int x = 0; x < DW; x++) ck_point(&b, x, y, dio_lit(dio_bk_cell(bk, x, y), x, y));
+            if ((y & 15) == 15) plat_yield();
+        }
         for (int s = 0; posters && s < 2; s++) {
             const char *map = s ? &PO_HK[0][0] : &PO_SK[0][0];
             const px16 *pal = s ? PO_HK_PAL : PO_SK_PAL;
@@ -658,8 +660,10 @@ static void dio_pc(app *a, gfx *g, const mtile *tl, int sel)
     dio_paint(g, 0);
     if (!pc_built) { pc_case(); pc_built = 1; }
     g_fill_a(g, PC_X + 2, PC_Y + 2, PCW, PCH, C565(0, 0, 0), 70);
-    for (int y = 0; y < PCH; y++)
+    for (int y = 0; y < PCH; y++) {
         for (int x = 0; x < PCW; x++) pc_put(g, x, y, pc_px[y][x], sel);
+        if ((y & 31) == 31) plat_yield();
+    }
     const int16_t *b = PT_PX[sel];
     int bx = PC_X + b[0] - 2, by = PC_Y + b[1] - 2, bw = b[2] - b[0] + 5, bh = b[3] - b[1] + 5;
     px16 org = H(0xe2732a);

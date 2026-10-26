@@ -1417,6 +1417,7 @@ static int menu_item_at(const app *a, int pos)
 int app_menu_item(app *a) { return menu_item_at(a, a->ls[V_MENU].sel); }
 int app_skin(const app *a) { return a->skin; }
 
+int app_view(const app *a) { return a->view; }
 static int view_sec(app *a)
 {
     switch (a->view) {

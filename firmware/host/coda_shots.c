@@ -475,6 +475,26 @@ int main(int argc, char **argv)
         printf("ok -> %s\n", out_dir);
         return 0;
     }
+    if (getenv("SHOTS_FRAMETIME")) {                   /* what a full frame costs, page by page (relative: the PC is far faster) */
+        static const struct { int skin, view; const char *name; } P[] = {
+            { 0, V_MENU, "Sakurai home" }, { 0, V_WHEEL, "Sakurai Wheel" }, { 1, V_MENU, "Diorama home" },
+            { 1, V_WHEEL, "Diorama Wheel" }, { 1, V_LIBRARY, "Diorama Library" }, { 1, V_GENRES, "Diorama Genres" },
+        };
+        run(1500);
+        plat_host_set_clock(16, 0);
+        for (int p = 0; p < (int)(sizeof P / sizeof P[0]); p++) {
+            app_set_skin(A, P[p].skin);
+            app_open(A, P[p].view); run(1500);
+            clock_t t0 = clock();
+            for (int i = 0; i < 200; i++) {
+                ui_ev e = { K_SCROLL, (i & 1) ? -1 : 1 };
+                app_event(A, e);
+                app_draw(A, &G);
+            }
+            printf("%-16s %.2f ms a frame\n", P[p].name, (clock() - t0) * 1000.0 / CLOCKS_PER_SEC / 200);
+        }
+        return 0;
+    }
     if (getenv("SHOTS_LIBPC")) {                       /* 10-25: Diorama's Library (inside the case), each part picked */
         char nm[64];
         run(1500);

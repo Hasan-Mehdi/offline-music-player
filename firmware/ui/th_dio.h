@@ -31,9 +31,11 @@ static uint8_t dio_rack_st[RACK_MAX];
 void app_set_plain_scene(app *a, int on) { (void)a; dio_plain = on; }
 
 
+static int dio_touched = 1;             /* the cells drawn on since dio_scene last drew them all */
 static void dp(int x, int y, px16 c, int id)
 {
     if (x < 0 || x >= DW || y < 0 || y >= DH) return;
+    dio_touched = 1;
     dio_px[y][x] = c;
     dio_id[y][x] = (uint8_t)id;
     dio_em[y][x] = (uint8_t)dio_emit;
@@ -401,13 +403,37 @@ static void dio_rack(void)
     }
 }
 
+/* the desk, cell by cell -- only when something it shows has changed: on the H2 (no float
+ * unit) it's the slow part of a frame, and turning the wheel only moves the outline */
+typedef struct {
+    int buds, plain, rn, scr, k, sun, lamp, screen, close;
+    float sx;
+    uint8_t st[RACK_MAX], kind[RACK_MAX];
+    int16_t box[RACK_MAX][4];
+} dio_scene_key;
+
 static void dio_scene(void)
 {
+    dio_scene_key key;
+    static dio_scene_key last;
+    memset(&key, 0, sizeof key);
+    key.buds = dio_buds; key.plain = dio_plain; key.rn = dio_rack_n; key.scr = dio_screen_on;
+    key.k = dl.k; key.sun = dl.sun; key.lamp = dl.lamp; key.screen = dl.screen; key.close = dl.close; key.sx = dl.sx;
+    for (int i = 0; i < dio_rack_n && i < RACK_MAX; i++) {
+        key.st[i] = dio_rack_st[i]; key.kind[i] = dio_rack_kind[i];
+        memcpy(key.box[i], dio_rack_box[i], sizeof key.box[i]);
+    }
+    if (!dio_touched && !memcmp(&key, &last, sizeof key)) return;
     dio_wall();
+    plat_yield();
     dio_rack();
     dio_shelf();
+    plat_yield();
     dio_posters();
     dio_desk();
+    plat_yield();
+    last = key;
+    dio_touched = 0;
 }
 
 /* ------------------------------------------------------------------ Bubloo, close up
@@ -1538,8 +1564,10 @@ static px16 dio_cell(int x, int y, int id)
 
 static void dio_paint(gfx *g, int id)
 {
-    for (int y = 0; y < DH; y++)
+    for (int y = 0; y < DH; y++) {
         for (int x = 0; x < DW; x++) ck_point(g, x, y, dio_cell(x, y, id));
+        if ((y & 15) == 15) plat_yield();
+    }
 }
 
 /* a cover filling w x h (its middle, when the shape differs) from the art of `size`, in

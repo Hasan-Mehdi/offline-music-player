@@ -55,6 +55,7 @@ void plat_skip(int dir);                      /* +1 next, -1 previous */
 void plat_seek(uint32_t pos_ms);              /* absolute; clamped short of the end */
 void plat_beep(int hz, int ms, int amp);      /* wheel detent tick */
 int plat_input_pending(void);                 /* a button is waiting: not the moment for slow work */
+void plat_yield(void);                        /* mid-way through slow drawing: let the music and Bluetooth run */
 int plat_spectrum(uint8_t bands[12]);         /* 0 if unavailable */
 /* playback stuck (the app's watchdog): a line on the audio path's state for the log, and the
  * platform's own rescues -- 2: restart the wireless audio (0 if not on it), 3: restart the

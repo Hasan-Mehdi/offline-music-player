@@ -216,8 +216,11 @@ static void clock_from_pc(void)
     t.tm_hour = v[3]; t.tm_min = v[4]; t.tm_sec = v[5];
     time_t pc = rb->mktime(&t) + CLOCK_CARRY_S, now = rb->mktime(rb->get_time());
     long off = (long)(now - pc);
-    char was[24];
-    rb->strlcpy(was, clock_str(), sizeof was);
+    char was[24];                         /* from `now`: clock_str() read the time already set */
+    struct tm wt;
+    rb->gmtime_r(&now, &wt);
+    rb->snprintf(was, sizeof was, "%04d-%02d-%02d %02d:%02d:%02d", wt.tm_year + 1900, wt.tm_mon + 1, wt.tm_mday,
+                 wt.tm_hour, wt.tm_min, wt.tm_sec);
     if ((off > 45 * 60 || off < -45 * 60) && rb->get_time()->tm_year + 1900 >= 2026) {
         plat_log("clock: the PC's note (%s) is %ld s from the clock (%s): stale, left alone", b, off, was);
         return;
@@ -540,6 +543,10 @@ static int sfx_playing(void)
 static int door_skin(int skin) { return skin == 1 || skin == 7; }   /* Room, Diorama: the door */
 #define DOOR_BT_LEAD_MS 220     /* SBC to the earbuds and their buffer: how late a sound lands there */
 int plat_input_pending(void) { return rb->button_queue_count() > 0; }
+/* Rockbox's threads take turns: nothing else runs until this one yields. A frame that draws
+ * for long without yielding starves the codec and Bluetooth's encoder, and the sound drops
+ * (the user, 2026-10-25: turning the wheel on Diorama's desk cut the song) */
+void plat_yield(void) { rb->yield(); }
 
 /* 12 log-spaced Goertzel bands over the PCM chunk being played (integer only) */
 #define GZ_N 256
@@ -1192,7 +1199,17 @@ static int ui_loop(void)
             push_full();
         }
         if (need & NEED_FULL) {
+            static long slow_at;                     /* the slowest frame, logged at most every 10 s */
+            static int slow_ms;
+            long t0 = *rb->current_tick;
             app_draw(A, &g);
+            int ms = (int)(*rb->current_tick - t0) * (1000 / HZ);
+            if (ms > slow_ms) slow_ms = ms;
+            if (slow_ms >= 60 && TIME_AFTER(*rb->current_tick, slow_at)) {
+                plat_log("frame: %d ms drawing (view %d)", slow_ms, app_view(A));
+                slow_at = *rb->current_tick + HZ * 10;
+                slow_ms = 0;
+            }
             push_full();
         } else if (need & NEED_HUB) {
             int r[4];

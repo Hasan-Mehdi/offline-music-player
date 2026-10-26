@@ -236,6 +236,7 @@ void plat_seek(uint32_t p)
 
 void plat_beep(int hz, int ms, int amp) { (void)hz; (void)ms; (void)amp; }
 int plat_input_pending(void) { return 0; }
+void plat_yield(void) {}
 
 int plat_spectrum(uint8_t bands[12])
 {
