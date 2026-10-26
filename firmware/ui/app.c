@@ -3606,9 +3606,7 @@ static void app_event_in(app *a, ui_ev e)
         else if (e.k == K_PLAY_LONG && a->cur_valid) toggle_like(a, a->cur);
         break;
     case V_LIBRARY:
-        if (e.k == K_SCROLL && a->skin == SK_DIO)           /* Diorama: round the case's parts */
-            a->ls[V_LIBRARY].sel = ring_step(DIO_LIB_ORDER, N_LIB, fx_clamp(a->ls[V_LIBRARY].sel, 0, N_LIB - 1), e.d);
-        else if (e.k == K_SCROLL) ring_scroll(&a->ls[V_LIBRARY], e.d);
+        if (e.k == K_SCROLL) ring_scroll(&a->ls[V_LIBRARY], e.d);
         else if (e.k == K_PLAY) library_select(a);
         break;
     case V_GAMES:

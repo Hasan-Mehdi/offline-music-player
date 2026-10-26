@@ -369,6 +369,24 @@ int main(int argc, char **argv)
         printf("ok -> %s\n", out_dir);
         return 0;
     }
+    if (getenv("SHOTS_LIBPC")) {                       /* 10-25: Diorama's Library (inside the case), each part picked */
+        char nm[64];
+        run(1500);
+        app_set_skin(A, 1);
+        app_set_night(A, 0);
+        plat_host_set_clock(16, 0);
+        app_open(A, V_LIBRARY); run(1500);
+        for (int k = 0; k < 6; k++) {
+            snprintf(nm, sizeof nm, "lib_%d", k); shot(nm);
+            key(K_SCROLL, 1); run(900);
+        }
+        key(K_SCROLL, 3); run(900);                    /* Soundtracks, at night, then picked: the camera moves in */
+        app_set_night(A, 1); run(900); shot("lib_night");
+        app_set_night(A, 0); key(K_PLAY, 0); run(200); shot("lib_zoom");
+        run(800); shot("lib_osts");
+        printf("ok -> %s\n", out_dir);
+        return 0;
+    }
     if (getenv("SHOTS_QCTL")) {                        /* 10-25: the Queue's Shuffle and Repeat song; the sheet's Dislike */
         char nm[64];
         run(1500);
