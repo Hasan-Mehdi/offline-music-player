@@ -117,18 +117,27 @@ old Diorama) or `1` (Room) loads as Diorama, the rest as Sakurai.
   never from more than 2.5 away, settled before the frames stop); six made-up sleeves
   are kept so a slide doesn't read the card every frame. `SHOTS_CRATE_DIO=1 coda_shots
   ...` renders it by day and night, `SHOTS_CRATE_DIO_FRAMES=1` the slide frame by frame.
-- Songs and Artists have the keyboard's keycaps under the header (`th_dio_lists.h`; draft
-  A of three in `diorama/list_drafts/lists_*`): # (digits and signs), A to Z, あ (other
-  scripts), as the PC sorts names. The letter you're in stands up, the rail slides when
-  it changes, letters with nothing in them are faint, and the header says the letter and
-  how many it holds ("L · 302"). Letter starts are found by halving searches over the
-  sorted list (about 14 names read each), kept until the list changes.
+- Songs and Artists are an address book open on the desk (`th_dio_lists.h`; round 3, B,
+  in `diorama/list_drafts/browse3_*`. A letter rail and two rounds of drafts before it,
+  `lists_*` and `browse_*`, didn't hit: "you don't have to think so music centric").
+  The left page has a letter's names, eight to a page, the big letter, how many, and
+  "p. 8 of 38", with the one you're on run over with a highlighter that slides. The right
+  page is its card: the cover taped in (an artist's most-played song's), how many songs
+  (or a song's plays), the name written on the rules, and an artist's three most played
+  (YouTube Music plays + 3x the card's, over its first 48 songs). The thumb index runs
+  down the edge (# A–Z あ, a 3x5 letter on each; empty letters faint), with the letter
+  you're in sticking out and sliding. Turning to the next page of names flips one page;
+  crossing letters thumbs through three to seven, staggered (`ab_flip`: ruled paper
+  lifting off the page, its free edge rising, its back a shade darker). Letters are
+  classed as the PC sorts names; their starts are found by halving searches (about 14
+  names read each), kept until the list changes. `SHOTS_BOOK=1` renders it, the turns
+  frame by frame.
 - History is by day: brass tabs (Today, Yesterday, the weekday, then "Sat, Oct 18") with
   how many songs, each song with the time it was last played and "×3" when it played
   more than once that day (`brain_history_days`); the header says the day you're in.
 - Names that show nothing (an accent mark alone, empty) sort first on the PC; Songs and
   Artists start past them and list them last as "No name" (`art_skip`, `song_skip`).
-- `SHOTS_DIO_LISTS=1 coda_shots ...` renders these; `SHOTS_EPOCH=<seconds>` sets the
+- `SHOTS_DIO_LISTS=1 coda_shots ...` renders History (and the old rail); `SHOTS_EPOCH=<seconds>` sets the
   shots' day (History's Today needs the card's date). `SHOTS_DIO_TOUR=1` renders every
   Diorama page as it stands.
 - The shelf clock is drawn at full resolution over its face (`dio_clock_hands`): twelve

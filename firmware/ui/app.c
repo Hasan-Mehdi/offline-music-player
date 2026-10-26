@@ -1751,18 +1751,20 @@ static void draw_artists(app *a, gfx *g)
 {
     const palette *p = P(a);
     list_state *l = &a->ls[V_ARTISTS];
+    if (a->skin == SK_DIO) {                       /* Diorama: an address book (th_dio_lists.h) */
+        dio_book(a, g, 0);
+        draw_nowbar(a, g);
+        return;
+    }
     l->n = (int)lib_n_artists(a->L);
-    int dio = a->skin == SK_DIO, ly = LIST_Y + (dio ? LR_H : 0);   /* Diorama: the letter rail over it */
-    char cnt[32];
-    list_follow(l, dio ? 5 : 6);
-    if (dio) lr_note(a, 0, l->sel, l->n, cnt, sizeof cnt);
-    else commas(cnt, sizeof cnt, (uint32_t)l->n);
+    char cnt[24];
+    commas(cnt, sizeof cnt, (uint32_t)l->n);
     draw_header(a, g, "Artists", cnt);
-    if (dio) dio_letter_rail(a, g, 0, l->sel, l->n);
-    g_clip(g, 0, ly, LCD_W, BAR_Y);
+    list_follow(l, 6);
+    g_clip(g, 0, LIST_Y, LCD_W, BAR_Y);
     int first = (int)floorf(l->top);
     for (int i = first; i < first + 8 && i < l->n; i++) {
-        int y = ly + (int)lrintf((i - l->top) * ROW_H);
+        int y = LIST_Y + (int)lrintf((i - l->top) * ROW_H);
         if (y + ROW_H < LIST_Y || y > BAR_Y) continue;
         uint32_t fi, c;
         lib_artist(a->L, artist_at(a, i), &fi, &c);
@@ -1799,34 +1801,32 @@ static void draw_tracks(app *a, gfx *g)
 {
     const palette *p = P(a);
     list_state *l = &a->ls[V_TRACKS];
-    if (a->skin == SK_DIO && a->tracks_kind == TK_HISTORY) {   /* Diorama: by day (th_dio_lists.h) */
-        dio_history(a, g);
+    if (a->skin == SK_DIO && (a->tracks_kind == TK_HISTORY || a->tracks_kind == TK_SONGS)) {
+        if (a->tracks_kind == TK_HISTORY) dio_history(a, g);   /* by day; Songs, the address book */
+        else dio_book(a, g, 1);                                 /* (th_dio_lists.h) */
         draw_nowbar(a, g);
         return;
     }
     l->n = a->n_tracks + a->n_actions;
-    int rail = a->skin == SK_DIO && a->tracks_kind == TK_SONGS, ly = LIST_Y + (rail ? LR_H : 0);
-    char cnt[32];
+    char cnt[24];
     commas(cnt, sizeof cnt, (uint32_t)a->n_tracks);
-    /* the actions share the first row, side by side; the songs scroll under them */
-    int na = a->n_actions, strip = na ? 1 : 0;
-    list_state v = { a->n_tracks + strip, l->sel < na ? 0 : l->sel - na + strip, l->top };
-    list_follow(&v, rail ? 5 : 6);
-    l->top = v.top;
-    if (rail) lr_note(a, 1, l->sel, a->n_tracks, cnt, sizeof cnt);
     if (a->tracks_kind == TK_GENRE) {
         char up[TEXT_LINE_MAX];
         utf8_upper(a->tracks_title, up, sizeof up);
         draw_header(a, g, up, cnt);
     } else draw_header(a, g, a->tracks_title, cnt);
-    if (rail) dio_letter_rail(a, g, 1, l->sel, a->n_tracks);
-    g_clip(g, 0, ly, LCD_W, BAR_Y);
+    /* the actions share the first row, side by side; the songs scroll under them */
+    int na = a->n_actions, strip = na ? 1 : 0;
+    list_state v = { a->n_tracks + strip, l->sel < na ? 0 : l->sel - na + strip, l->top };
+    list_follow(&v, 6);
+    l->top = v.top;
+    g_clip(g, 0, LIST_Y, LCD_W, BAR_Y);
     if (a->n_tracks == 0)
-        txt(a, g, F_BODY10, 12, ly + 22 + strip * ROW_H, a->tracks_kind == TK_LIKED ?
+        txt(a, g, F_BODY10, 12, LIST_Y + 22 + strip * ROW_H, a->tracks_kind == TK_LIKED ?
             "Nothing liked yet. Hold play on any song." : "Nothing here yet.", p->sub, 0);
     int first = (int)floorf(v.top);
     for (int r = first; r < first + 8 && r < v.n; r++) {
-        int y = ly + (int)lrintf((r - v.top) * ROW_H);
+        int y = LIST_Y + (int)lrintf((r - v.top) * ROW_H);
         if (y + ROW_H < LIST_Y || y > BAR_Y) continue;
         if (strip && r == 0) {
             int w = (LCD_W - 12) / na;

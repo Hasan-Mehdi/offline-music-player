@@ -179,6 +179,35 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    if (getenv("SHOTS_BOOK")) {                        /* 10-25: Songs and Artists' address book, its pages turning (bk_*) */
+        char nm[64];
+        static const int TURN[6] = { 1, 1, 8, 260, -1, 40 };    /* a name, a page, letters on, back, a page */
+        run(1500);
+        app_set_skin(A, 1);
+        app_set_night(A, 0);
+        plat_host_set_clock(16, 0);
+        for (int kind = 0; kind < 2; kind++) {
+            const char *tag = kind ? "song" : "art";
+            int f = 0;
+            app_open(A, V_LIBRARY); top(); key(K_SCROLL, kind ? 0 : 1); run(600);
+            key(K_PLAY, 0); run(1200);
+            key(K_SCROLL, kind ? 9000 : 2950); run(1200);
+            snprintf(nm, sizeof nm, "bk_%s", tag); shot(nm);
+            for (int t = 0; t < 6; t++) {
+                key(K_SCROLL, TURN[t]);
+                for (int k = 0; k < 12; k++) {
+                    snprintf(nm, sizeof nm, "bkf_%s_%03d", tag, f++); shot(nm);
+                    run(33);
+                }
+                run(600);
+            }
+        }
+        app_set_night(A, 1); run(300);
+        app_open(A, V_LIBRARY); top(); key(K_SCROLL, 1); run(600); key(K_PLAY, 0); key(K_SCROLL, 1200); run(1500);
+        shot("bk_art_night");
+        printf("ok -> %s\n", out_dir);
+        return 0;
+    }
     if (getenv("SHOTS_DIO_LISTS")) {                   /* 10-25: Songs and Artists' letter rail, History by day (dl_*) */
         char nm[64];
         static const struct { int part; const char *name; int jump[4]; } P[3] = {
