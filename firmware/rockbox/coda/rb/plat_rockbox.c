@@ -219,8 +219,8 @@ static void clock_from_pc(void)
     char was[24];                         /* from `now`: clock_str() read the time already set */
     struct tm wt;
     rb->gmtime_r(&now, &wt);
-    rb->snprintf(was, sizeof was, "%04d-%02d-%02d %02d:%02d:%02d", wt.tm_year + 1900, wt.tm_mon + 1, wt.tm_mday,
-                 wt.tm_hour, wt.tm_min, wt.tm_sec);
+    snprintf(was, sizeof was, "%04d-%02d-%02d %02d:%02d:%02d", wt.tm_year + 1900, wt.tm_mon + 1, wt.tm_mday,
+             wt.tm_hour, wt.tm_min, wt.tm_sec);
     if ((off > 45 * 60 || off < -45 * 60) && rb->get_time()->tm_year + 1900 >= 2026) {
         plat_log("clock: the PC's note (%s) is %ld s from the clock (%s): stale, left alone", b, off, was);
         return;
