@@ -94,13 +94,24 @@ old Diorama) or `1` (Room) loads as Diorama, the rest as Sakurai.
   when Bubloo is asleep on the case his belly, mitts and tail hang over the top.
   Scrolling goes round the six.
 - The pages sit on what they're inside: the case's brushed aluminium (the Library's
-  lists), the grey felt mat (Search), the wall (everything else), lit like the desk
+  lists, except Genres and Soundtracks, which are on the wall in their crate), the grey
+  felt mat (Search), the wall (everything else), lit like the desk
   (`dl.close`: the room's light and the lamp, no sun patch or screen glow). The header is
   the thing's parchment tag with a small picture of it; the picked row wears the same
   tag, the playing one the keyboard's orange key; buttons are keycaps.
 - Search types on the keyboard's keycaps: letters white, space the yellow bar, delete a
   grey modifier, "to the results" the orange enter. Explore's shelves are prints taped
   to the wall.
+- Genres and Soundtracks are a walnut crate of records on the wall (`th_dio_crate.h`;
+  drafts in `diorama/list_drafts/`, the listener picked A, 2026-10-25). Each one is a
+  sleeve standing in the crate: a band in its cover's colour (muted toward walnut), the
+  cover, the name without its section ("Black & White" under Pokémon), how many songs.
+  Cardboard dividers with a tab carry the section names. The one you're on is out of
+  the crate in your hand, big and tilted 4°, with its slot left empty and a tag under
+  it: name, songs and hours, then a soundtrack's system and year (the crate's `sub`,
+  from `song_labels.made_for`) or a genre's most played song. A genre's sleeve is its
+  four most played covers that differ. The wheel walks the crate and the sleeves slide
+  under its front. `SHOTS_CRATE_DIO=1 coda_shots ...` renders it by day and night.
 - The shelf clock is drawn at full resolution over its face (`dio_clock_hands`): twelve
   marks, a short heavy hour hand, a long minute hand, a red second hand that ticks with
   the real second (`plat_clock_sec`).

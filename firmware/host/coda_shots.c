@@ -179,6 +179,40 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    if (getenv("SHOTS_CRATE_DIO")) {                   /* 10-25: Diorama's crate of records, by day and night */
+        char nm[64];
+        run(1500);
+        app_set_skin(A, 1);
+        plat_host_set_clock(16, 0);
+        for (int night = 0; night < 2; night++) {
+            app_set_night(A, night);
+            for (int v = 0; v < 2; v++) {
+                const char *tag = v ? "ost" : "gen";
+                app_open(A, v ? V_OST : V_GENRES);
+                top(); run(900);
+                snprintf(nm, sizeof nm, "dc_%s_n%d_top", tag, night); shot(nm);
+                if (night) { key(K_BACK, 0); run(400); continue; }
+                for (int p = 0; p < 4; p++) {          /* a turn at a time: the slide, then settled */
+                    key(K_SCROLL, 1); run(60);
+                    snprintf(nm, sizeof nm, "dc_%s_step%d_mid", tag, p); shot(nm);
+                    run(600);
+                    snprintf(nm, sizeof nm, "dc_%s_step%d", tag, p); shot(nm);
+                }
+                key(K_SCROLL, v ? 11 : 6); run(900);   /* SNES; Pokemon Black & White */
+                snprintf(nm, sizeof nm, "dc_%s_mid", tag); shot(nm);
+                key(K_SCROLL, 40); run(900);
+                snprintf(nm, sizeof nm, "dc_%s_far", tag); shot(nm);
+                key(K_SCROLL, 100000); run(900);
+                snprintf(nm, sizeof nm, "dc_%s_end", tag); shot(nm);
+                key(K_PLAY, 0); run(900);              /* the last one, opened */
+                snprintf(nm, sizeof nm, "dc_%s_open", tag); shot(nm);
+                key(K_BACK, 0); key(K_BACK, 0); run(400);
+            }
+        }
+        printf("ok -> %s\n", out_dir);
+        return 0;
+    }
+
     /* wheel: open it, play the focused (most recent) track, let it run a while */
     app_open(A, V_WHEEL);
     key(K_PLAY, 0);

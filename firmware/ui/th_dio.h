@@ -1107,11 +1107,9 @@ static int vibe_rank(uint32_t idx, float *energy)
  * that has colour -- not near-grey, near-black or near-white, the more saturated the more it
  * counts -- and the most of the rest that's another colour (else a deeper shade of the
  * first). 0 when the cover has none to speak of, or there's no cover */
-static int cover_tones(app *a, uint32_t idx, int rgb[2][3])
+static int px_tones(const px16 *px, int rgb[2][3])
 {
-    static px16 px[32 * 32];
     static uint32_t w[512], sr[512], sg[512], sbl[512];
-    if (lib_art(a->L, idx, ART_S, px) != 0) return 0;
     memset(w, 0, sizeof w);
     memset(sr, 0, sizeof sr);
     memset(sg, 0, sizeof sg);
@@ -1145,6 +1143,12 @@ static int cover_tones(app *a, uint32_t idx, int rgb[2][3])
         rgb[1][c] = b2 >= 0 && w[b2] * 8 >= w[b1] ? (int)((c == 0 ? sr : c == 1 ? sg : sbl)[b2] / w[b2])
                                                   : rgb[0][c] * 3 / 5;
     return 1;
+}
+
+static int cover_tones(app *a, uint32_t idx, int rgb[2][3])
+{
+    static px16 px[32 * 32];
+    return lib_art(a->L, idx, ART_S, px) == 0 && px_tones(px, rgb);
 }
 
 /* the wall's two tones for a song: its cover's (1), else from its sound (0) */

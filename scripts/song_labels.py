@@ -224,7 +224,8 @@ def soundtracks(card, facts, rows, listens):
 
     card    ids on the card;  facts  id -> fields
     rows    id -> (title, duration, track_no, album);  listens  id -> how often you've played it
-    Returns [ {name, section, members [ids in album order], seconds} ] in display order:
+    Returns [ {name, section, members [ids in album order], seconds, sub} ] in display order
+    (sub: made_for, "DS · 2010"):
     each game series as a section, then More games, Anime, Film & TV; sections most played
     first. In a series its soundtracks most played first, then '<series>: other games' (its
     games with too few songs on the card for their own, or with no entry named), then
@@ -294,9 +295,11 @@ def soundtracks(card, facts, rows, listens):
         elif per[sec] < 2:
             c["section"] = LOOSE
     crates = [c for c in crates if not c.get("drop") and len(c["members"]) >= MIN_OST]
+    years = release_years()
     for c in crates:
         c["listens"] = sum(listens.get(v, 0) for v in c["members"])
         c["seconds"] = int(sum(rows[v][1] or 0 for v in c["members"]))
+        c["sub"] = made_for(c, facts, years)
     # series most played first, then the loose games, anime, film & TV. In a series its games
     # in release order (the plays can't say: an album rip is another upload than the one you
     # played); in the loose sections A to Z
@@ -304,7 +307,6 @@ def soundtracks(card, facts, rows, listens):
     for c in crates:
         sec_listens[c["section"]] += c["listens"]
     last = {LOOSE: 1, "Anime": 2, "Film & TV": 3}
-    years = release_years()
 
     def within(c):
         if c["section"] in last:
@@ -313,6 +315,17 @@ def soundtracks(card, facts, rows, listens):
     crates.sort(key=lambda c: (last.get(c["section"], 0), -sec_listens[c["section"]], c["section"].lower(),
                                within(c)))
     return crates
+
+
+def made_for(crate, facts, years):
+    """a soundtrack's line under its name: what it was made for and when, 'DS · 2010' (the
+    system most of its songs name, when most do; the year it first came out)"""
+    plats = Counter(facts[v]["platform"] for v in crate["members"] if facts.get(v, {}).get("platform"))
+    p, n = plats.most_common(1)[0] if plats else ("", 0)
+    if n * 2 < len(crate["members"]):
+        p = ""
+    y = years.get(crate["name"]) if not crate.get("tail") else 0
+    return " · ".join(x for x in (p, str(y) if y else "") if x)
 
 
 YEARS = ROOT / "data" / "soundtrack_years.tsv"

@@ -157,9 +157,9 @@ enum { BK_WALL, BK_ALU, BK_FELT, BK_CUP, BK_PLATE, BK_LEAF };
 static int dio_bk(int sec)
 {
     switch (sec) {
-    case SEC_LIBRARY: case SEC_SONGS: case SEC_ARTISTS: case SEC_GENRES: case SEC_OSTS: case SEC_HISTORY:
-    case SEC_GAMES:
+    case SEC_LIBRARY: case SEC_SONGS: case SEC_ARTISTS: case SEC_HISTORY: case SEC_GAMES:
         return BK_ALU;                                   /* inside the case */
+    case SEC_GENRES: case SEC_OSTS: return BK_WALL;     /* the crate of records on the wall (th_dio_crate.h) */
     case SEC_SEARCH: return BK_PLATE;                    /* inside the keyboard */
     case SEC_QUEUE: return BK_CUP;                       /* inside the headphones */
     case SEC_LIKED: return BK_LEAF;                      /* the pothos, up close */
@@ -269,10 +269,6 @@ static const char *const DS_SSD[9] = { "..........", "..........", "..........",
                                        "gkkkkkkkkk", "..........", "..........", ".........." };
 static const char *const DS_CPU[9] = { ".KKKKKKKK.", ".KSSSSSSK.", ".KSssssSK.", ".KSssssSK.", ".KSssssSK.",
                                        ".KSssssSK.", ".KgSSSSSK.", ".KKKKKKKK.", ".........." };
-static const char *const DS_SINK[9] = { ".KKKKKKKK.", ".KssssssK.", ".KKKKKKKK.", ".KsssysK..", ".KKKyyKKK.",
-                                        ".KssysssK.", ".KKKKKKKK.", ".KssssssK.", ".KKKKKKKK." };
-static const char *const DS_GPU[9] = { "SSSSSSSSSS", "kkkkkkkkkk", "kKKKkkKKKk", "KkskKKksKK", "kKKKkkKKKk",
-                                       "kkkkkkkkkk", ".g......g.", "..........", ".........." };
 static const char *const DS_RAM[9] = { "..........", "..........", "wkkkkkkkkw", "wkkWWkkkkw", "wkkkkkkkkw",
                                        ".gggggggg.", "..........", "..........", ".........." };
 static const char *const DS_CASE[9] = { ".SSSSSSS..", ".SwwwwwS..", ".SwWwWwS..", ".SwwwwwS..", ".SwWwWwS..",
@@ -289,6 +285,8 @@ static const char *const DS_H2[9] = { "..SSSSSS..", "..SnnnnS..", "..SnnnnS..", 
                                       "..SKSSKS..", "..SSKKSS..", "..SSSSSS..", ".........." };
 static const char *const DS_CLOCK[9] = { "...WWWW...", "..WwwwwW..", ".WwwwkwwW.", ".Wwwwkwww.", ".WwwwkkkW.",
                                          ".WwwwwwwW.", "..WwwwwW..", "...WWWW...", ".........." };
+static const char *const DS_CRATE[9] = { "....y.....", ".o..y.l...", ".o.nyyl.W.", ".oonyylWW.", "uuuuuuuuuu",
+                                         "uuuuuuuuuu", "uuukkkkuuu", "uuuuuuuuuu", ".........." };
 static const char *const DS_MON[9] = { "kkkkkkkkkk", "knnnnnnnnk", "knnnnnnnnk", "knnnnnnnnk", "kkkkkkkkkk",
                                        "....kk....", "...kkkk...", "..........", ".........." };
 
@@ -298,8 +296,7 @@ static void dio_spr(gfx *g, int x0, int y0, int sec)
     switch (sec) {
     case SEC_SONGS: case SEC_GAMES: m = DS_SSD; break;
     case SEC_ARTISTS: m = DS_CPU; break;
-    case SEC_GENRES: m = DS_SINK; break;
-    case SEC_OSTS: m = DS_GPU; break;
+    case SEC_GENRES: case SEC_OSTS: m = DS_CRATE; break;
     case SEC_HISTORY: m = DS_RAM; break;
     case SEC_LIBRARY: m = DS_CASE; break;
     case SEC_SEARCH: m = DS_KEY; break;

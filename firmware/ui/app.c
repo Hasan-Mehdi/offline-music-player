@@ -1177,6 +1177,7 @@ static int fit_wrap(app *a, const int *fonts, const int *maxl, int nf, const cha
 #include "th_dio.h"
 #include "th_dio_close.h"
 #include "th_dio_in.h"
+#include "th_dio_crate.h"
 #include "th_anim.h"
 #include "games.h"
 
@@ -1889,6 +1890,11 @@ static void draw_explore(app *a, gfx *g)
 static void draw_crate_list(app *a, gfx *g, int kind, int view, const char *title, const char *loose,
                             const char *empty)
 {
+    if (a->skin == SK_DIO) {                       /* Diorama: a crate of records (th_dio_crate.h) */
+        dio_crates(a, g, kind, view, title, loose, empty);
+        draw_nowbar(a, g);
+        return;
+    }
     const palette *p = P(a);
     const crates *c = &a->cr[kind];
     list_state *l = &a->ls[view];
