@@ -184,6 +184,27 @@ int main(int argc, char **argv)
         run(1500);
         app_set_skin(A, 1);
         plat_host_set_clock(16, 0);
+        if (getenv("SHOTS_CRATE_DIO_FRAMES")) {        /* the fan sliding, frame by frame (dcf_<page>_<n>) */
+            static const int TURNS[4] = { 1, 1, -1, 3 };
+            app_set_night(A, 0);
+            for (int v = 0; v < 2; v++) {
+                const char *tag = v ? "ost" : "gen";
+                int f = 0;
+                app_open(A, v ? V_OST : V_GENRES);
+                top(); key(K_SCROLL, v ? 10 : 7); run(900);
+                for (int t = 0; t < 4; t++) {
+                    key(K_SCROLL, TURNS[t]);
+                    for (int k = 0; k < 14; k++) {
+                        snprintf(nm, sizeof nm, "dcf_%s_%03d", tag, f++); shot(nm);
+                        run(33);
+                    }
+                    run(400);
+                }
+                key(K_BACK, 0); run(400);
+            }
+            printf("ok -> %s\n", out_dir);
+            return 0;
+        }
         for (int night = 0; night < 2; night++) {
             app_set_night(A, night);
             for (int v = 0; v < 2; v++) {

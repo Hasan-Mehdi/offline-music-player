@@ -107,11 +107,16 @@ old Diorama) or `1` (Room) loads as Diorama, the rest as Sakurai.
   sleeve standing in the crate: a band in its cover's colour (muted toward walnut), the
   cover, the name without its section ("Black & White" under Pokémon), how many songs.
   Cardboard dividers with a tab carry the section names. The one you're on is out of
-  the crate in your hand, big and tilted 4°, with its slot left empty and a tag under
-  it: name, songs and hours, then a soundtrack's system and year (the crate's `sub`,
-  from `song_labels.made_for`) or a genre's most played song. A genre's sleeve is its
-  four most played covers that differ. The wheel walks the crate and the sleeves slide
-  under its front. `SHOTS_CRATE_DIO=1 coda_shots ...` renders it by day and night.
+  the crate in your hand, big and a little tilted, with its slot left empty; the one
+  before it and the one after are fanned out behind it, smaller, shaded and turned out
+  to their side (the listener asked for the previous and next beside the "vinyl"). A
+  tag under them: name, songs and hours, then a soundtrack's system and year (the
+  crate's `sub`, from `song_labels.made_for`) or a genre's most played song. A genre's
+  sleeve is its four most played covers that differ. The wheel walks the crate (the
+  sleeves slide under its front) and slides the fan across (`cf_p` eases to the focus,
+  never from more than 2.5 away, settled before the frames stop); six made-up sleeves
+  are kept so a slide doesn't read the card every frame. `SHOTS_CRATE_DIO=1 coda_shots
+  ...` renders it by day and night, `SHOTS_CRATE_DIO_FRAMES=1` the slide frame by frame.
 - The shelf clock is drawn at full resolution over its face (`dio_clock_hands`): twelve
   marks, a short heavy hour hand, a long minute hand, a red second hand that ticks with
   the real second (`plat_clock_sec`).

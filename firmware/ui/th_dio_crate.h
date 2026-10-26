@@ -3,9 +3,11 @@
  * 2026-10-25). Each genre or soundtrack is a sleeve standing in it -- a band in its cover's
  * colour, the cover, its name, how many songs -- with cardboard dividers between the
  * sections, the section's name on the tab. The one you're on is out of the crate in your
- * hand: big and tilted, its slot left empty, a parchment tag under it (its name; songs
- * and hours; a soundtrack's system and year, a genre's most played song). The wheel walks
- * the crate; the sleeves slide by under its front. */
+ * hand, its slot left empty, with the one before it and the one after fanned out behind
+ * it, smaller, left and right; a parchment tag under them (its name; songs and hours; a
+ * soundtrack's system and year, a genre's most played song). The wheel walks the crate,
+ * the sleeves slide by under its front, and the fan slides across: the next comes to the
+ * front, the one you were on goes behind to the left. */
 
 #define CR_X0 6                    /* the crate, px */
 #define CR_X1 142
@@ -17,10 +19,10 @@
 #define SL_H 13                    /* a sleeve's band; the crate shows between them */
 #define SL_STEP 14
 #define DV_STEP 19                 /* a divider */
-#define SV_S 120                   /* the sleeve in your hand: 112 px of cover in a 4 px white edge */
-#define SV_B 129                   /* ... tilted 4 degrees, the box round it */
-#define SV_X 166
-#define SV_Y 33
+#define SV_S 120                   /* a sleeve in your hand: 112 px of cover in a 4 px white edge */
+#define SV_N 6                     /* sleeves kept made up: the fan's, and the ones sliding in */
+#define CF_X 234                   /* the one you're on, its middle; the others fan out from it */
+#define CF_Y 95
 
 /* each crate's first song and its sleeve's colour, found once (the card read, the cover
  * looked at); [0] the soundtracks, [1] the genres */
@@ -77,16 +79,12 @@ static void cr_short(const char *name, const char *sec, char *out, size_t n)
     if (rest != name && out[0] >= 'a' && out[0] <= 'z') out[0] = (char)(out[0] - 32);
 }
 
-/* the sleeve in your hand: a soundtrack's cover; a genre's four most played covers, 2 x 2
- * (four that differ: one album's songs share theirs) */
-static px16 sv_px[SV_S * SV_S];
-static int sv_kind = -1, sv_rp = -1;
-static uint32_t sv_ci, sv_t0;
-
-static void cr_compose(app *a, const crates *c, int kind, uint32_t ci)
+/* a sleeve: a soundtrack's cover; a genre's four most played covers, 2 x 2 (four that
+ * differ: one album's songs share theirs) */
+static void cr_compose(app *a, const crates *c, int kind, uint32_t ci, px16 *sv)
 {
-    px16 edge = nightc(H(0xf2efe7)), *face = sv_px + 4 * SV_S + 4;
-    for (int i = 0; i < SV_S * SV_S; i++) sv_px[i] = edge;
+    px16 edge = nightc(H(0xf2efe7)), *face = sv + 4 * SV_S + 4;
+    for (int i = 0; i < SV_S * SV_S; i++) sv[i] = edge;
     uint32_t m[16], pick[4], seen[4];
     int n = crate_members(c, ci, 0, m, 16), want = kind == CK_GENRE ? 4 : 1, np = 0;
     for (int i = 0; i < n && np < want; i++) {
@@ -113,23 +111,69 @@ static void cr_compose(app *a, const crates *c, int kind, uint32_t ci)
         for (int x = 0; x < M; x++) face[y * SV_S + x] = t ? t[y * M + x] : RP.walnut_l;
 }
 
-/* sv_px tilted 4 degrees clockwise about its middle, its box's corner at x0, y0; nearest
- * pixel, like the rest of the room */
-static void cr_tilted(gfx *g, int x0, int y0)
+/* the sleeves made up lately (the card read once, not every frame of a slide) */
+static struct { int kind, rp; uint32_t ci, used; px16 px[SV_S * SV_S]; } sv_c[SV_N];
+static uint32_t sv_clock;
+
+static const px16 *cr_sleeve(app *a, const crates *c, int kind, uint32_t ci)
 {
-    const int32_t C = 65376, S = 4572;                  /* cos, sin of 4 degrees, x 65536 */
-    if (g_ta) ta_wipe(g, x0, y0, SV_B, SV_B);
-    for (int y = 0; y < SV_B; y++) {
-        int Y = y0 + y, dy = 2 * y + 1 - SV_B;
-        if (Y < g->cy0 || Y >= g->cy1) continue;
-        int32_t u = ((1 - SV_B) * C + dy * S) / 2 + SV_S * 32768, v = ((SV_B - 1) * S + dy * C) / 2 + SV_S * 32768;
-        for (int x = 0; x < SV_B; x++, u += C, v -= S) {
-            int X = x0 + x;
-            if (u < 0 || v < 0 || (u >> 16) >= SV_S || (v >> 16) >= SV_S || X < g->cx0 || X >= g->cx1) continue;
-            g->px[Y * g->stride + X] = sv_px[(v >> 16) * SV_S + (u >> 16)];
+    int v = 0;
+    for (int i = 0; i < SV_N; i++) {
+        if (sv_c[i].used && sv_c[i].kind == kind && sv_c[i].ci == ci && sv_c[i].rp == rp_k) {
+            sv_c[i].used = ++sv_clock;
+            return sv_c[i].px;
+        }
+        if (sv_c[i].used < sv_c[v].used) v = i;
+    }
+    cr_compose(a, c, kind, ci, sv_c[v].px);
+    sv_c[v].kind = kind; sv_c[v].ci = ci; sv_c[v].rp = rp_k; sv_c[v].used = ++sv_clock;
+    return sv_c[v].px;
+}
+
+/* a sleeve drawn about cx, cy at k/256 of its size, turned deg clockwise; nearest pixel,
+ * like the rest of the room. Its shadow first; dark (/256) puts it in the shade behind */
+static void cr_card(gfx *g, const px16 *sv, int cx, int cy, int k, float deg, int dark)
+{
+    float r = deg * 0.0174533f, cs = cosf(r), sn = sinf(r);
+    int32_t A = (int32_t)(cs * 65536.0f * 256 / k), B = (int32_t)(sn * 65536.0f * 256 / k);
+    int half = (int)((fabsf(cs) + fabsf(sn)) * SV_S * k / 512) + 1;
+    px16 sh = C565(30, 18, 10), dk = RP.walnut_d;
+    if (g_ta) ta_wipe(g, cx - half, cy - half, 2 * half + 5, 2 * half + 6);
+    for (int pass = 0; pass < 2; pass++) {
+        int ox = pass ? 0 : 3, oy = pass ? 0 : 4;
+        for (int y = -half; y <= half; y++) {
+            int Y = cy + y + oy;
+            if (Y < g->cy0 || Y >= g->cy1) continue;
+            px16 *row = g->px + Y * g->stride;
+            int32_t u = -half * A + y * B + SV_S * 32768, v = half * B + y * A + SV_S * 32768;
+            for (int x = -half; x <= half; x++, u += A, v -= B) {
+                int X = cx + x + ox;
+                if (u < 0 || v < 0 || (u >> 16) >= SV_S || (v >> 16) >= SV_S || X < g->cx0 || X >= g->cx1) continue;
+                if (!pass) row[X] = blend565(row[X], sh, 70);
+                else {
+                    px16 col = sv[(v >> 16) * SV_S + (u >> 16)];
+                    row[X] = dark ? blend565(col, dk, dark) : col;
+                }
+            }
         }
     }
 }
+
+/* where the sleeve d places from the one you're on sits in your hand: the one you're on
+ * big in the middle, a little turned; the ones beside it smaller, lower, turned out to
+ * their side; further ones tucked away behind those */
+static void cf_place(float d, int *x, int *y, int *k, float *deg)
+{
+    float m = fabsf(d), n = m < 1 ? m : 1, e = m > 1 ? m - 1 : 0, s = d < 0 ? -1.0f : 1.0f;
+    *x = CF_X + (int)lrintf(s * (53 * n - 10 * e));
+    *y = CF_Y + (int)lrintf(9 * n + 4 * e);
+    *k = (int)lrintf(256 * (0.9f - 0.28f * n - 0.1f * e));
+    *deg = 3 + 7 * d;
+}
+
+static float cf_p;                     /* the fan, in crates: the one at the front */
+static int cf_kind = -1;
+static uint32_t cf_ms;
 
 static void dio_crates(app *a, gfx *g, int kind, int view, const char *title, const char *loose, const char *empty)
 {
@@ -204,17 +248,36 @@ static void dio_crates(app *a, gfx *g, int kind, int view, const char *title, co
     g_fill(g, x0, CR_LIP, x1 - x0 + 1, 1, RP.walnut_hi);
     g_fill(g, x0 + 50, CR_Y1 - 9, x1 - x0 - 99, 6, RP.walnut_d);
     if (foc_y >= 0) ck_pointer(g, 2, foc_y + SL_H / 2, a->now_ms, RP.walnut_d, RP.cream);
-    /* the sleeve in your hand, coming up out of the crate */
+    /* the sleeves in your hand: the fan slides toward the one you're on (from no further
+     * than two and a half away: a fast turn doesn't deal the whole crate past), settled
+     * before the frames stop */
     uint32_t ci = (uint32_t)(a->crate_rows[l->sel] < 0 ? 0 : a->crate_rows[l->sel]);
-    if (sv_kind != kind || sv_ci != ci || sv_rp != rp_k) {
-        if (sv_kind != kind || sv_ci != ci) sv_t0 = a->now_ms ? a->now_ms : 1;
-        cr_compose(a, c, kind, ci);
-        sv_kind = kind; sv_ci = ci; sv_rp = rp_k;
+    float tgt = (float)ci;
+    uint32_t dt = a->now_ms - cf_ms;
+    cf_ms = a->now_ms;
+    if (cf_kind != kind) { cf_kind = kind; cf_p = tgt; }
+    if (cf_p < tgt - 2.5f) cf_p = tgt - 2.5f;
+    if (cf_p > tgt + 2.5f) cf_p = tgt + 2.5f;
+    cf_p += (tgt - cf_p) * (1 - expf(-(float)(dt > 100 ? 16 : dt) / 90.0f));
+    if (fabsf(tgt - cf_p) < 0.01f || a->now_ms - a->ui_t0 > 700) cf_p = tgt;
+    /* back to front: the furthest first; of two as far, the one coming to the front last */
+    int js[5], nj = 0;
+    float key[5];
+    for (int j = (int)floorf(cf_p) - 2; j <= (int)ceilf(cf_p) + 2; j++) {
+        float d = j - cf_p;
+        if (j < 0 || j >= (int)c->n || fabsf(d) >= 1.95f || nj == 5) continue;
+        float kk = fabsf(d) - (d * (tgt - cf_p) > 0 ? 0.001f : 0);
+        int at = nj++;
+        while (at > 0 && key[at - 1] < kk) { key[at] = key[at - 1]; js[at] = js[at - 1]; at--; }
+        key[at] = kk;
+        js[at] = j;
     }
-    float u = (float)(a->now_ms - sv_t0) / 180.0f;
-    int lift = u >= 1 ? 0 : (int)lrintf(10 * (1 - u) * (1 - u));
-    g_fill_a(g, SV_X + 10, SV_Y + 10 + lift, SV_B - 12, SV_B - 12, C565(30, 18, 10), 80);
-    cr_tilted(g, SV_X, SV_Y + lift);
+    for (int i = 0; i < nj; i++) {
+        float d = js[i] - cf_p, deg, m = fabsf(d);
+        int x, y, kk;
+        cf_place(d, &x, &y, &kk, &deg);
+        cr_card(g, cr_sleeve(a, c, kind, (uint32_t)js[i]), x, y, kk, deg, (int)(80 * (m < 1 ? m : 1)));
+    }
     /* its tag */
     const crate *cr = &c->tab[ci];
     char lines[2][TEXT_LINE_MAX], info[48], d[16], blurb[TEXT_LINE_MAX + 16];
