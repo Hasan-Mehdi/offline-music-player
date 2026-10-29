@@ -426,6 +426,13 @@ void plat_dev_range(int which, int *lo, int *hi, int *step)
 
 void plat_dev_save(void) {}
 
+int plat_power_test(int cmd, char *what, size_t n)
+{
+    (void)cmd;
+    if (what && n) what[0] = 0;
+    return -1;
+}
+
 static int repeat_one;
 void plat_repeat_one(int on) { repeat_one = on; }
 

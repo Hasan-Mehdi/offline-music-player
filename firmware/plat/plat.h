@@ -120,4 +120,10 @@ void plat_dev_set(int which, int value);      /* applied at once */
 void plat_dev_range(int which, int *lo, int *hi, int *step);
 void plat_dev_save(void);                     /* persist what was set */
 
+/* The power test (Coda OS on the H2): with music playing and the screen off, a few changes
+ * each switched on and off in turns while the battery's voltage is read, to see what each
+ * would save. cmd 0 asks, 1 starts (0 and *what says why it can't), 2 stops. *what: where
+ * it is ("2 of 6, 9 min"), or how the last one ended. -1 = not on this platform. */
+int plat_power_test(int cmd, char *what, size_t n);
+
 #endif

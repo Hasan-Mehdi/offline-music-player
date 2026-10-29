@@ -893,6 +893,406 @@ static void battery_log_tick(void)
     if (fd >= 0) { rb->write(fd, line, n); rb->close(fd); }
 }
 
+/* ------------------------------------------------------------------ the power test
+ * Settings > Sleep > Power test: what a few changes would save, measured by the player
+ * itself -- the H2 has no current meter, but its battery's voltage sags a little more the
+ * more the player draws (the cell's own resistance, a few tenths of an ohm). So each change
+ * is switched on and off in turns, 15 s a half, four times round (on-off, then off-on, so
+ * the battery running down cancels out), the voltage read 50 times a second, and the
+ * difference between the halves is what the change saves. "nothing" switches nothing: the
+ * noise. Run with music playing and the screen off, the way the player spends its day.
+ *   cpu2     the CPU at half speed, 504 MHz
+ *   cpu4     at a quarter, 252 MHz
+ *   dcdc     the power chip's regulators automatic, where they're forced to PWM
+ *   bitpool  Bluetooth at 60% of its bitrate
+ * Each is undone before the next. One line a half in /.coda/power_test.csv (ts, step,
+ * pair, on, samples, mean and spread in uV, min and max mV, CPU busy per mille, flags:
+ * L screen lit, D card read or written, T new song, P not playing, B Bluetooth not
+ * streaming); scripts/h2_power_test.py reads it. Before a step a note in the power chip
+ * says which: if the player stops during it, the next power-on says so. (2026-10-28 it
+ * also switched the DAC and headphone amp off on Bluetooth: ~20-35 mA, the only big one,
+ * so now that's always so -- patch_core "coda: dac off on bluetooth".) */
+#if defined(CODA_PMU) || (defined(CODA_OS) && defined(SIMULATOR))
+#define PTEST 1
+enum { PT_NOTHING, PT_CPU2, PT_CPU4, PT_DCDC, PT_BITPOOL, PT_STEPS };
+static const char *const pt_name[PT_STEPS] = { "nothing", "cpu2", "cpu4", "dcdc", "bitpool" };
+#define PT_FILE CODA_DIR "/power_test.csv"
+#define PT_LAST "power_test.txt"
+#define PT_PAIRS 4
+#ifdef SIMULATOR                                  /* the same run, quicker to watch */
+#define PT_HALF (HZ * 3 / 2)
+#define PT_SETTLE (HZ / 2)
+#define PT_QUIET HZ
+#else
+#define PT_HALF (15 * HZ)                         /* a half: settle, then measure */
+#define PT_SETTLE (3 * HZ)
+#define PT_QUIET (20 * HZ)                        /* the screen just went off: let that pass */
+#endif
+#define PT_STEP_TICKS (PT_PAIRS * 2 * PT_HALF)
+
+static struct {
+    volatile int state;                           /* 0 idle, 1 running */
+    volatile bool stop;
+    int step;
+    long t_end;
+    char last[48];                                /* how the last one ended */
+    bool last_read;
+    struct event_queue q;
+    long stack[8 * 1024 / sizeof(long)];
+    unsigned int id;
+} pt;
+
+#ifdef CODA_PMU
+extern int coda_vbat_mv(void);
+extern void coda_ptest_mark(int v);
+extern int coda_dcdc_auto(int on);
+extern long coda_cpu_div(int div);
+extern long cpu_frequency;
+extern int axp2101_supply_get_voltage(int supply);
+#ifdef HAVE_BLUETOOTH
+extern void btc_a2dp_source_coda_cap(uint8_t cap);
+extern uint8_t btc_a2dp_source_coda_top(void);
+extern uint8_t btc_a2dp_source_coda_bitpool(void);
+#endif
+#include "storage.h"
+
+static int pt_vbat(void) { return coda_vbat_mv(); }
+static void pt_mark(int v) { coda_ptest_mark(v); }
+static int pt_marked(void) { return coda_pmu_reg(0x06); }
+static long pt_disk(void) { return storage_last_disk_activity(); }
+
+static bool bt_streaming(void)
+{
+    plat_bt b;
+    plat_bt_status(&b);
+    return b.radio == BTR_ON && b.link == BTL_STREAMING;
+}
+
+/* 1 done, 0 can't (now) */
+static int pt_apply(int step, int on)
+{
+    switch (step) {
+    case PT_NOTHING: return 1;
+    case PT_CPU2: return coda_cpu_div(on ? 2 : 1) > 0;
+    case PT_CPU4: return coda_cpu_div(on ? 4 : 1) > 0;
+    case PT_DCDC: return coda_dcdc_auto(on) > 0;
+#ifdef HAVE_BLUETOOTH
+    case PT_BITPOOL: {
+        int top = btc_a2dp_source_coda_top(), cap = top * 60 / 100;
+        if (!top) return 0;
+        btc_a2dp_source_coda_cap(on ? (uint8_t)(cap > 24 ? cap : 24) : 0);
+        return 1;
+    }
+#endif
+    default: return 0;
+    }
+}
+
+/* whether the step can run as things are */
+static bool pt_can(int step, char *why, size_t n)
+{
+    switch (step) {
+#ifdef HAVE_BLUETOOTH
+    case PT_BITPOOL:
+        if (!bt_streaming()) { snprintf(why, n, "not on Bluetooth"); return false; }
+        if (btc_a2dp_source_coda_bitpool() != btc_a2dp_source_coda_top()) {
+            snprintf(why, n, "the link's own cap is on (weak signal)");
+            return false;
+        }
+        return true;
+#endif
+    case PT_DCDC:
+        if (coda_dcdc_auto(0) <= 0) { snprintf(why, n, "none forced to PWM"); return false; }
+        return true;
+    default: return step == PT_NOTHING || step == PT_CPU2 || step == PT_CPU4;
+    }
+}
+
+static bool pt_needs_bt(int step) { return step == PT_BITPOOL; }
+
+/* how the power chip and the CPU are set: once, at the top of the file */
+static int pt_header(char *o, int n)
+{
+    static const int regs[] = { 0x80, 0x81, 0x90, 0x91, 0x64, 0x62, 0x63, 0x14, 0x24, 0x26 };
+    int k = snprintf(o, n, "# power test, battery %d mV, gauge %d%%\n# pmu", pt_vbat(), rb->battery_level());
+    for (unsigned i = 0; i < sizeof regs / sizeof regs[0] && k < n; i++)
+        k += snprintf(o + k, n - k, " %02x=%02x", regs[i], coda_pmu_reg(regs[i]) & 0xff);
+    if (k < n) k += snprintf(o + k, n - k, "\n# rails mV (dcdc1-5 aldo1-4 bldo1-2 dldo1-2 cpusldo, -1 off)");
+    for (int s = 0; s < 14 && k < n; s++) {
+        int v = axp2101_supply_get_voltage(s);
+        k += snprintf(o + k, n - k, " %d", v < 0 ? -1 : v);
+    }
+    plat_bt b;
+    plat_bt_status(&b);
+    int bt = b.radio != BTR_ON ? 0 : b.link == BTL_STREAMING ? 3 : b.link == BTL_CONNECTED ? 2 : 1;
+#ifdef HAVE_BLUETOOTH
+    int bp = btc_a2dp_source_coda_bitpool(), top = btc_a2dp_source_coda_top();
+#else
+    int bp = -1, top = -1;
+#endif
+    if (k < n) k += snprintf(o + k, n - k, "\n# cpu %ld kHz, bt %d, bitpool %d of %d, %d kbps\n",
+                             cpu_frequency / 1000, bt, bp, top, b.link_kbps);
+    return k < n ? k : n;
+}
+#else /* the simulator: a made-up battery (0.2 ohm, 100 mA, each change saving a little) */
+static int sim_saving[PT_STEPS] = { 0, 4, 6, 3, 7 };
+static int sim_on = -1, sim_mark;
+static uint32_t sim_rng = 0x1234567u;
+static int pt_vbat(void)
+{
+    sim_rng ^= sim_rng << 13; sim_rng ^= sim_rng >> 17; sim_rng ^= sim_rng << 5;
+    int ma = 100 - (sim_on >= 0 ? sim_saving[sim_on] : 0);
+    return 3900 - ma / 5 - (int)(*rb->current_tick / (HZ * 72)) + (int)(sim_rng % 9) - 4;
+}
+static void pt_mark(int v) { sim_mark = v; }
+static int pt_marked(void) { return sim_mark; }
+static long pt_disk(void) { return -1; }
+static bool bt_streaming(void) { return true; }
+static int pt_apply(int step, int on) { sim_on = on ? step : -1; return 1; }
+static bool pt_can(int step, char *why, size_t n) { (void)step; (void)why; (void)n; return true; }
+static bool pt_needs_bt(int step) { (void)step; return false; }
+static int pt_header(char *o, int n) { return snprintf(o, n, "# power test (simulator)\n"); }
+#endif
+
+static uint32_t isqrt64(uint64_t v)
+{
+    uint64_t r = 0, b = (uint64_t)1 << 62;
+    while (b > v) b >>= 2;
+    while (b) {
+        if (v >= r + b) { v -= r + b; r = (r >> 1) + b; }
+        else r >>= 1;
+        b >>= 2;
+    }
+    return (uint32_t)r;
+}
+
+static void pt_append(const char *s, int n)
+{
+    int fd = rb->open(PT_FILE, O_WRONLY | O_CREAT | O_APPEND, 0666);
+    if (fd >= 0) { rb->write(fd, s, n); rb->close(fd); }
+}
+
+static void pt_finish(const char *how)
+{
+    char line[96];
+    struct tm *t = rb->get_time();
+    snprintf(pt.last, sizeof pt.last, "%s %d:%02d", how, t->tm_hour, t->tm_min);
+    pt.last_read = true;
+    int n = snprintf(line, sizeof line, "# %s\n", pt.last);
+    pt_append(line, n);
+    plat_save(PT_LAST, pt.last, strlen(pt.last));
+    plat_log("power test: %s", pt.last);
+}
+
+#ifdef CPU_PROFILE
+static void pt_cpu(uint64_t *ost, uint64_t *idle)
+{
+    int oldlevel = disable_irq_save();
+    *ost = __cpu_ost_total;
+    *idle = __cpu_idle_total;
+    restore_irq(oldlevel);
+}
+#endif
+
+/* one half: settle, then measure; its line into out. 0 fine, else why it can't go on */
+static const char *pt_half(int step, int pair, int on, char *out, int *len, int cap)
+{
+    if (!pt_apply(step, on)) return "the change didn't take";
+    long t0 = *rb->current_tick, t1 = t0 + PT_SETTLE, t2 = t0 + PT_HALF;
+    char flags[8] = "";
+    bool lit = false, disk = false, song = false, paused = false, nobt = false;
+    int n = 0, lo = 99999, hi = 0, slow = 0;
+    int64_t sum = 0, sq = 0;
+    const struct mp3entry *id3 = rb->audio_current_track();
+    unsigned long el0 = id3 ? id3->elapsed : 0;
+#ifdef CPU_PROFILE
+    uint64_t ost0 = 0, idle0 = 0, ost1, idle1;
+#endif
+    while (TIME_BEFORE(*rb->current_tick, t2)) {
+        if (pt.stop) return "stopped";
+        if (rb->charger_inserted()) return "the charger went in";
+        int st = rb->audio_status();
+        bool playing = (st & AUDIO_STATUS_PLAY) && !(st & AUDIO_STATUS_PAUSE);
+        if (!playing) paused = true;
+        if (++slow >= 10) {                       /* the slower checks, 5 a second */
+            slow = 0;
+            if (!bt_streaming()) {
+                nobt = true;
+                if (pt_needs_bt(step)) return "Bluetooth stopped streaming";
+            }
+            const struct mp3entry *now = rb->audio_current_track();
+            if (now != id3 || (now && now->elapsed + 2000 < el0)) song = true;
+            id3 = now;
+            el0 = now ? now->elapsed : 0;
+        }
+        if (rb->is_backlight_on(true) && !dark_forced) lit = true;
+        if (!TIME_BEFORE(*rb->current_tick, t1)) {
+#ifdef CPU_PROFILE
+            if (!n) pt_cpu(&ost0, &idle0);
+#endif
+            int v = pt_vbat();
+            if (v > 0) {
+                n++;
+                sum += v;
+                sq += (int64_t)v * v;
+                if (v < lo) lo = v;
+                if (v > hi) hi = v;
+            }
+        }
+        rb->sleep(2);
+    }
+    if (paused) {
+        int st = rb->audio_status();
+        if (!(st & AUDIO_STATUS_PLAY) || (st & AUDIO_STATUS_PAUSE)) return "the music stopped";
+    }
+    long d = pt_disk();
+    disk = d >= 0 && TIME_AFTER(d, t1);
+    int busy = -1;
+#ifdef CPU_PROFILE
+    pt_cpu(&ost1, &idle1);
+    if (n && ost1 > ost0) busy = (int)(1000 - (idle1 - idle0) * 1000 / (ost1 - ost0));
+#endif
+    int f = 0;
+    if (lit) flags[f++] = 'L';
+    if (disk) flags[f++] = 'D';
+    if (song) flags[f++] = 'T';
+    if (paused) flags[f++] = 'P';
+    if (nobt) flags[f++] = 'B';
+    flags[f] = 0;
+    int64_t mean_uv = n ? sum * 1000 / n : 0;
+    int64_t var = n ? ((int64_t)n * sq - sum * sum) : 0;
+    uint32_t sd_uv = n ? isqrt64((uint64_t)(var > 0 ? var : 0) * 1000000u / ((uint64_t)n * n)) : 0;
+    *len += snprintf(out + *len, cap - *len, "%ld,%s,%d,%d,%d,%ld,%lu,%d,%d,%d,%s\n", (long)plat_now(),
+                     pt_name[step], pair, on, n, (long)mean_uv, (unsigned long)sd_uv, n ? lo : 0, hi, busy, flags);
+    if (*len > cap - 8) *len = cap - 8;
+    return NULL;
+}
+
+static void pt_run(void)
+{
+    static char buf[2048];
+    int len = pt_header(buf, sizeof buf);
+    len += snprintf(buf + len, sizeof buf - len, "# ts,step,pair,on,n,mean_uv,sd_uv,min_mv,max_mv,busy_pm,flags\n");
+    pt_append(buf, len);
+    const char *why = NULL;
+    for (long w = 0; w < PT_QUIET && !pt.stop; w += HZ / 5) rb->sleep(HZ / 5);
+    int left = PT_STEPS;
+    for (int s = 0; s < PT_STEPS && !why && !pt.stop; s++, left--) {
+        pt.step = s;
+        char skip[48] = "";
+        if (!pt_can(s, skip, sizeof skip)) {
+            len = snprintf(buf, sizeof buf, "# %s skipped: %s\n", pt_name[s], skip);
+            pt_append(buf, len);
+            pt.t_end -= PT_STEP_TICKS;
+            continue;
+        }
+        pt.t_end = *rb->current_tick + (long)left * PT_STEP_TICKS;
+        pt_mark(0xa0 | s);
+        len = 0;
+        for (int p = 0; p < PT_PAIRS && !why; p++)
+            for (int h = 0; h < 2 && !why; h++)
+                why = pt_half(s, p, (p & 1) ? !h : h, buf, &len, sizeof buf);
+        pt_apply(s, 0);
+        pt_mark(0);
+        if (len) pt_append(buf, len);
+    }
+    if (pt.stop && !why) why = "stopped";
+    pt_finish(why ? why : "done");
+    pt.state = 0;
+}
+
+#define PT_EV_START 1
+static void pt_thread(void)
+{
+    struct queue_event ev;
+    for (;;) {                                    /* never ends: the simulator's threads don't like it */
+        rb->queue_wait(&pt.q, &ev);
+        if (ev.id == PT_EV_START) pt_run();
+    }
+}
+
+/* the power-on after a test the player didn't get through */
+static void pt_boot(void)
+{
+    int m = pt_marked();
+    if (m < 0 || (m & 0xf0) != 0xa0) return;
+    int s = m & 0x0f;
+    char why[48];
+    snprintf(why, sizeof why, "the player went off during %s", s < PT_STEPS ? pt_name[s] : "?");
+    pt_finish(why);
+    pt_mark(0);
+}
+
+/* a clean power-off while it runs: not a step that stopped the player */
+static void pt_shutdown(void)
+{
+    if (pt.state != 1) return;
+    pt_mark(0);
+    pt_finish("switched off");
+}
+
+int plat_power_test(int cmd, char *what, size_t n)
+{
+    if (cmd == 1) {
+        if (pt.state == 1) return 1;
+        int st = rb->audio_status();
+        if (!(st & AUDIO_STATUS_PLAY) || (st & AUDIO_STATUS_PAUSE)) {
+            snprintf(what, n, "Play some music first");
+            return 0;
+        }
+        if (rb->charger_inserted()) {
+            snprintf(what, n, "Unplug the charger first");
+            return 0;
+        }
+        if (!pt.id) {
+            rb->queue_init(&pt.q, true);
+            pt.id = rb->create_thread(pt_thread, pt.stack, sizeof(pt.stack), 0, "coda power test"
+                                      IF_PRIO(, PRIORITY_BACKGROUND) IF_COP(, CPU));
+            if (!pt.id) { snprintf(what, n, "Couldn't start it"); return 0; }
+        }
+        pt.stop = false;
+        pt.step = 0;
+        pt.t_end = *rb->current_tick + PT_QUIET + (long)PT_STEPS * PT_STEP_TICKS;
+        pt.state = 1;
+        rb->queue_post(&pt.q, PT_EV_START, 0);
+        plat_log("power test: started");
+        return 1;
+    }
+    if (cmd == 2 && pt.state == 1) pt.stop = true;
+    if (what && n) {
+        if (pt.state == 1 && pt.stop) {
+            snprintf(what, n, "stopping");
+        } else if (pt.state == 1) {
+            long left = pt.t_end - *rb->current_tick;
+            int mins = left > 0 ? (int)((left + 60 * HZ - 1) / (60 * HZ)) : 1;
+            snprintf(what, n, "%d of %d, %d min", pt.step + 1, PT_STEPS, mins);
+        } else {
+            if (!pt.last_read) {
+                pt.last_read = true;
+                size_t len = 0;
+                char *s = plat_load(PT_LAST, &len);
+                if (s) {
+                    if (len >= sizeof pt.last) len = sizeof pt.last - 1;
+                    memcpy(pt.last, s, len);
+                    pt.last[len] = 0;
+                }
+            }
+            snprintf(what, n, "%s", pt.last[0] ? pt.last : "start");
+        }
+    }
+    return pt.state == 1;
+}
+#else
+static inline void pt_boot(void) {}
+static inline void pt_shutdown(void) {}
+int plat_power_test(int cmd, char *what, size_t n)
+{
+    (void)cmd;
+    if (what && n) what[0] = 0;
+    return -1;
+}
+#endif
+
 /* ------------------------------------------------------------------ background mode
  * Leaving Coda (hold M) keeps autoplay going: the plugin stays resident (TSR), a small
  * thread with its own stack wakes on each track change and queues the brain's next pick.
@@ -1418,6 +1818,7 @@ static void boot_poweroff(void)
 {
     settle_t0 -= SETTLE_MS;
     boot_settled();
+    pt_shutdown();
 }
 
 static void boot_guard(void)
@@ -1697,8 +2098,12 @@ void coda_os_run(const struct plugin_api *api)
         coda_bright_save(rb->global_settings->brightness);
         plat_log("os: power chip: on by 0x%02x, status light was 0x%02x, input limit 0x%02x, charge 0x%02x",
                  coda_pmu_reg(0x20), led, coda_pmu_reg(0x16), coda_pmu_reg(0x62));
+        plat_log("os: power chip: dcdc on 0x%02x, forced pwm 0x%02x, ldo on 0x%02x 0x%02x, charge to 0x%02x, ends at 0x%02x",
+                 coda_pmu_reg(0x80), coda_pmu_reg(0x81), coda_pmu_reg(0x90), coda_pmu_reg(0x91),
+                 coda_pmu_reg(0x64), coda_pmu_reg(0x63));
     }
 #endif
+    pt_boot();
     crossfade_setup();
     bg_stop();
     spectrum_init();

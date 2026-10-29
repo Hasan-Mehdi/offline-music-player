@@ -175,11 +175,11 @@ static const int menu_view[N_MENU] = { V_WHEEL, V_NOW, V_QUEUE, V_EXPLORE, V_SEA
  * value live (brightness shows at once), Play or Back sets it. */
 enum { SR_SLEEP, SR_THEME, SR_LAYOUT, SR_TICKS, SR_PEEK, SR_VIZ, SR_AUTOPLAY, SR_KEEP,
        SR_SCREEN, SR_BRIGHT, SR_POWEROFF, SR_VOLMAX, SR_BASS, SR_TREBLE, SR_BT, SR_UNPLUG,
-       SR_CLOCK, SR_COUNT };
+       SR_CLOCK, SR_PTEST, SR_COUNT };
 static const char *const sr_label[SR_COUNT] = {
     "Sleep timer", "Theme", "Wheel style", "Wheel clicks", "Wheel peek", "Visualizer",
     "Autoplay", "Keep playing", "Screen off after", "Brightness", "Power off idle",
-    "Volume limit", "Bass", "Treble", "Bluetooth", "Headphones out", "Clock" };
+    "Volume limit", "Bass", "Treble", "Bluetooth", "Headphones out", "Clock", "Power test" };
 static int sr_dev(int r)
 {
     switch (r) {
@@ -2397,7 +2397,7 @@ static int settings_grouped(void) { return (plat_features() & PF_DEVICE) != 0; }
 static int sr_group(int r)
 {
     switch (r) {
-    case SR_SLEEP: case SR_POWEROFF: return G_SLEEP;
+    case SR_SLEEP: case SR_POWEROFF: case SR_PTEST: return G_SLEEP;
     case SR_VOLMAX: case SR_BASS: case SR_TREBLE: case SR_UNPLUG: return G_SOUND;
     case SR_SCREEN: case SR_BRIGHT: return G_SCREEN;
     case SR_THEME: return G_THEME;
@@ -2421,6 +2421,7 @@ static void settings_rows(app *a)
         if (sr_dev(r) >= 0 && !(f & PF_DEVICE)) continue;
         if (r == SR_KEEP && !(f & PF_EXIT)) continue;
         if (r == SR_BT && !(f & PF_BLUETOOTH)) continue;
+        if (r == SR_PTEST && plat_power_test(0, NULL, 0) < 0) continue;
         if (grouped && (r == SR_THEME || sr_group(r) != a->set_group)) continue;
         a->set_row[a->n_set++] = r;
     }
@@ -2450,6 +2451,7 @@ static void setting_value(app *a, int r, char *o, size_t n)
     case SR_AUTOPLAY: snprintf(o, n, "%s", a->autoplay_on ? "on" : "off"); break;
     case SR_KEEP: snprintf(o, n, "%s", a->keep_playing ? "after exit" : "only in Coda"); break;
     case SR_CLOCK: clock_text(o, (size_t)n); break;
+    case SR_PTEST: plat_power_test(0, o, n); break;
     case SR_BT: {
         const plat_bt *b = &a->bt;
         if (b->radio == BTR_STARTING) snprintf(o, n, "starting");
@@ -2485,6 +2487,7 @@ static const char *setting_help(int r)
     case SR_BT: return "Wireless headphones: switch the radio on, find them, connect.";
     case SR_UNPLUG: return "When the headphones come out: keep playing, pause, or pause and play again when they're back.";
     case SR_CLOCK: return "Sets the time and date, for the clock, the auto theme and your listening history.";
+    case SR_PTEST: return "With music on your earbuds: tries a few battery savings, about 10 min, screen off. Play again stops it.";
     default: return "";
     }
 }
@@ -2656,6 +2659,14 @@ static void settings_select(app *a)
     case SR_KEEP: a->keep_playing = !a->keep_playing; break;
     case SR_CLOCK: clock_open(a); return;
     case SR_BT: push(a, V_BT); return;
+    case SR_PTEST: {
+        char why[48];
+        if (plat_power_test(0, NULL, 0) == 1) { plat_power_test(2, NULL, 0); say(a, "Stopping the power test"); return; }
+        if (!plat_power_test(1, why, sizeof why)) { say(a, why); return; }
+        say(a, "Power test on: put the player away");
+        plat_screen_off();
+        return;
+    }
     default: return;
     }
     coda_settings_save(a);
