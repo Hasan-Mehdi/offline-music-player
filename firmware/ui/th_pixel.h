@@ -220,7 +220,8 @@ static void px_sheet(app *a, gfx *g, const char *const *items, const int *syms, 
         for (int x = 0; x < LCD_W; x++) row[x] = blend565(row[x], RP.walnut_d, dim);
     }
     int up = (int)((1 - ez_back(ez_seg(t, 0, 260), 1.6f)) * 40);
-    int b0 = 22 + up / 2;
+    int lift = n > 5 ? (n - 5) * 28 : 0;                  /* six rows (Now playing's): a row higher */
+    int b0 = 22 - lift / 2 + up / 2;
     ck_rrect(g, 6, b0, 154, b0 + 22, RP.walnut_d, 2);
     ck_material(g, 7, b0 + 1, 153, b0 + 21, MAT_PARCH, 4, 2);
     const lib_track *tr = lib_get(a->L, a->sheet_idx);
@@ -231,7 +232,7 @@ static void px_sheet(app *a, gfx *g, const char *const *items, const int *syms, 
     }
     for (int i = 0; i < n; i++) {
         float ei = ez_back(ez_seg(t, 40.0f * i, 40.0f * i + 260), 1.9f);
-        int y = (int)(98 + i * 28 + (1 - ei) * 140) & ~1;
+        int y = (int)(98 - lift + i * 28 + (1 - ei) * 140) & ~1;
         int foc = i == sel, mat = foc ? MAT_LEAF : MAT_SHADE;
         ck_rrect(g, 9, y / 2, 121, y / 2 + 13, foc ? RP.leaf_d : RP.walnut, 2);
         ck_material(g, 10, y / 2 + 1, 120, y / 2 + 12, mat, 60 + i, 2);

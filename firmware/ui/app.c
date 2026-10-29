@@ -26,7 +26,7 @@
 #define SESSION_MAX 512
 #define TRACKS_MAX 4096
 #define QMAX 256
-#define QROW_SONG 2              /* the Queue list: Shuffle, Repeat, then the songs */
+#define QROW_SONG 1              /* the Queue list: Shuffle, then the songs */
 #define SHELF_N 12                /* covers on a shelf's strip */
 #define SHELF_ALL 400             /* songs in a shelf's list: what's still fresh of the card's pool */
 #define STALL_MS 6000             /* "playing" and the clock stood still this long: stuck */
@@ -132,7 +132,8 @@ struct app {
     int sheet, sheet_sel;
     uint32_t sheet_idx;
     int sheet_qpos;
-    int repeat1;                         /* the song plays again when it ends (the Queue's Repeat) */
+    int repeat1;                         /* the song plays again when it ends (Now playing's Repeat song) */
+    uint32_t repeat_idx;                 /* ... this song: another one starting turns it off */
     /* the queue on the card (q_save), brightness waiting to be saved */
     uint32_t qsave_ms, bright_ms;
     int qsave_dirty, bright_dirty;
@@ -585,11 +586,15 @@ static void q_shuffle(app *a)
     say(a, "Shuffled what's next");
 }
 
+/* Repeat song, from Now playing's menu: the song plays again as it ends until another one
+ * starts, by Next, the Wheel, the queue... (the user, 2026-10-27: it was in the Queue and
+ * stayed on for every song after) */
 static void q_repeat(app *a, int on)
 {
     a->repeat1 = on;
+    a->repeat_idx = a->cur;
     plat_repeat_one(on);
-    say(a, on ? "This song plays again and again. Next still moves on." : "Repeat off");
+    say(a, on ? "On repeat. Another song starting stops it." : "Repeat off");
 }
 
 /* ------------------------------------------------------------------ the queue across power-off
@@ -813,6 +818,7 @@ static void autoplay_tick(app *a)
                  auto_pick, a->why);
         a->cur = a->ps.idx;
         a->cur_valid = 1;
+        if (a->repeat1 && a->cur != a->repeat_idx) q_repeat(a, 0);  /* you moved on from it */
         if (a->pick_on && a->cur != a->pick_song) a->pick_on = 0;   /* left before it counted */
         if (a->qsrc[at] != QS_AUTO) brain_radio_seed(a->cur);   /* you chose it: autoplay goes on from it */
         brain_log(a->cur, EV_PLAY, 0, now);
@@ -2158,7 +2164,7 @@ static void draw_queue(app *a, gfx *g)
 {
     const palette *p = P(a);
     list_state *l = &a->ls[V_QUEUE];
-    l->n = a->qn + 4;                    /* over the songs Shuffle | Repeat, under them Save | Saved */
+    l->n = a->qn + 3;                    /* over the songs Shuffle, under them Save | Saved */
     l->sel = fx_clamp(l->sel, 0, l->n - 1);
     char cnt[24];
     snprintf(cnt, sizeof cnt, a->qn ? "%d of %d" : "empty", a->qpos + 1, a->qn);
@@ -2168,7 +2174,7 @@ static void draw_queue(app *a, gfx *g)
         txt(a, g, F_BODY10, 8, LIST_Y + 2 * ROW_H + 36, "keeps it going.", p->sub, 0);
     }
     /* rows: the controls, the songs, Save | Saved; sel runs over each button of a row */
-    int vs = l->sel < QROW_SONG ? 0 : l->sel < QROW_SONG + a->qn ? l->sel - 1 : a->qn + 1;
+    int vs = l->sel < QROW_SONG ? 0 : l->sel < QROW_SONG + a->qn ? l->sel - QROW_SONG + 1 : a->qn + 1;
     list_state v = { a->qn + 2, vs, l->top };
     list_follow(&v, 6);
     l->top = v.top;
@@ -2177,10 +2183,13 @@ static void draw_queue(app *a, gfx *g)
     for (int r = first; r < first + 8 && r < v.n; r++) {
         int y = LIST_Y + (int)lrintf((r - l->top) * ROW_H);
         if (y + ROW_H < LIST_Y || y > BAR_Y) continue;
-        if (r == 0 || r == a->qn + 1) {
-            const char *lb[2] = { "Shuffle", a->repeat1 ? "On repeat" : "Repeat song" };
-            int sy[2] = { SYM_SHUFFLE, SYM_REPEAT }, s0 = 0;
-            if (r) { lb[0] = "Save queue"; lb[1] = "Saved queues"; sy[0] = SYM_QUEUE; sy[1] = SYM_LIBRARY; s0 = QROW_SONG + a->qn; }
+        if (r == 0) {
+            SK(a)->button(a, g, 4, y + 3, LCD_W - 14, ROW_H - 5, SYM_SHUFFLE, "Shuffle", l->sel == 0, 0);
+            continue;
+        }
+        if (r == a->qn + 1) {
+            const char *lb[2] = { "Save queue", "Saved queues" };
+            int sy[2] = { SYM_QUEUE, SYM_LIBRARY }, s0 = QROW_SONG + a->qn;
             int w = (LCD_W - 12) / 2;
             for (int k = 0; k < 2; k++)
                 SK(a)->button(a, g, 4 + k * w, y + 3, w - 6, ROW_H - 5, sy[k], lb[k], l->sel == s0 + k, k);
@@ -2995,9 +3004,11 @@ static void rack_select(app *a, int k)
 }
 
 /* ---- action sheet: a slab of ink rising from the bottom; focus prints paper */
-#define SHEET_MAX 5
+#define SHEET_MAX 6
 #define NEW_QUEUE "New queue here"
 #define SAVE_QUEUE "Save queue"
+#define REPEAT_ON "Repeat song"
+#define REPEAT_OFF "Stop repeating"
 static int sheet_items(app *a, const char *items[SHEET_MAX])
 {
     int liked = brain_is_liked(a->sheet_idx);
@@ -3014,10 +3025,11 @@ static int sheet_items(app *a, const char *items[SHEET_MAX])
     if (a->sheet == SH_NOW) {
         items[0] = liked ? "Unlike" : "Like";
         items[1] = "Dislike";
-        items[2] = NEW_QUEUE;
-        items[3] = "Go to artist";
-        items[4] = "Queue";
-        return 5;
+        items[2] = a->repeat1 && a->repeat_idx == a->sheet_idx ? REPEAT_OFF : REPEAT_ON;
+        items[3] = NEW_QUEUE;
+        items[4] = "Go to artist";
+        items[5] = "Queue";
+        return 6;
     } else {
         items[0] = "Play next";
         items[1] = "Add to queue";
@@ -3033,6 +3045,7 @@ static int sheet_sym(const char *item)
            !strcmp(item, "Add to queue") || !strcmp(item, "Queue") || !strcmp(item, "Take it out") ||
            !strcmp(item, SAVE_QUEUE) ? SYM_QUEUE :
            !strcmp(item, NEW_QUEUE) ? SYM_STATION :
+           !strcmp(item, REPEAT_ON) || !strcmp(item, REPEAT_OFF) ? SYM_REPEAT :
            !strncmp(item, "Dislike", 7) ? SYM_DISLIKE : !strcmp(item, "Go to artist") ? SYM_ARTISTS : SYM_LIKED;
 }
 
@@ -3261,26 +3274,26 @@ static void sheet_select(app *a)
 {
     uint32_t idx = a->sheet_idx;
     int kind = a->sheet, s = a->sheet_sel;
-    if (kind == SH_QROW) {
+    if (kind == SH_QROW || kind == SH_NOW) {
         const char *items[SHEET_MAX];
         int n = sheet_items(a, items);
         a->sheet = SH_NONE;
-        if (s >= 0 && s < n) qrow_select(a, items[s]);
+        if (s < 0 || s >= n) return;
+        if (kind == SH_QROW) qrow_select(a, items[s]);
+        else if (!strcmp(items[s], "Like") || !strcmp(items[s], "Unlike")) toggle_like(a, idx);
+        else if (!strcmp(items[s], "Dislike")) dislike_current(a, idx);  /* = web dislike(): the verdict, then Next */
+        else if (!strcmp(items[s], REPEAT_ON)) q_repeat(a, 1);
+        else if (!strcmp(items[s], REPEAT_OFF)) q_repeat(a, 0);
+        else if (!strcmp(items[s], NEW_QUEUE)) new_queue_here(a);
+        else if (!strcmp(items[s], "Go to artist")) go_artist(a, idx);
+        else push(a, V_QUEUE);
         return;
     }
     a->sheet = SH_NONE;
-    if (kind == SH_NOW) {
-        if (s == 0) toggle_like(a, idx);
-        else if (s == 1) dislike_current(a, idx);  /* = web dislike(): the verdict, then Next */
-        else if (s == 2) new_queue_here(a);
-        else if (s == 3) go_artist(a, idx);
-        else push(a, V_QUEUE);
-    } else {
-        if (s == 0) { q_add(a, idx, 1, QS_USER); say(a, "Plays next"); }
-        else if (s == 1) { q_add(a, idx, 0, QS_USER); say(a, "Added to the queue"); }
-        else if (s == 2) toggle_like(a, idx);
-        else go_artist(a, idx);
-    }
+    if (s == 0) { q_add(a, idx, 1, QS_USER); say(a, "Plays next"); }
+    else if (s == 1) { q_add(a, idx, 0, QS_USER); say(a, "Added to the queue"); }
+    else if (s == 2) toggle_like(a, idx);
+    else go_artist(a, idx);
 }
 
 static void menu_select(app *a)
@@ -3692,8 +3705,7 @@ static void app_event_in(app *a, ui_ev e)
         else if (e.k == K_PLAY) {
             int s = a->ls[V_QUEUE].sel - QROW_SONG;
             if (a->view == V_TRACKS) tracks_select(a);
-            else if (s == -2) q_shuffle(a);
-            else if (s == -1) q_repeat(a, !a->repeat1);
+            else if (s == -1) q_shuffle(a);
             else if (s < a->qn) q_jump(a, s);
             else if (s == a->qn) save_queue(a);
             else push(a, V_SAVED);

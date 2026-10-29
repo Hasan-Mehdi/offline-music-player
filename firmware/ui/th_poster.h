@@ -627,6 +627,7 @@ static int poster_now(app *a, gfx *g)
     {
         float x = x0 - 2, ty = A - 22;
         char s2[40];
+        if (a->repeat1) pn_tag(a, g, &x, ty, (float)x1 + 4, "on repeat", SYM_REPEAT, p->ink);
         if (brain_is_liked(a->cur)) pn_tag(a, g, &x, ty, (float)x1 + 4, "liked", SYM_LIKED, p->red);
         int plays = brain_play_count(a->cur) + brain_ytm_plays(a->cur);
         if (plays > 0) snprintf(s2, sizeof s2, plays == 1 ? "played once" : "played %d times", plays);
@@ -676,7 +677,8 @@ static void poster_sheet(app *a, gfx *g, const char *const *items, const int *sy
         for (int x = 0; x < LCD_W; x++) row[x] = blend565(row[x], p->ink, (int)dim);
     }
     float e = ez_back(ez_seg(t, 0, 260), 1.6f);
-    float ty = 52 - (1 - e) * 70;
+    float lift = n > 5 ? (n - 5) * 29.0f : 0;           /* six rows (Now playing's): a row higher */
+    float ty = 52 - lift - (1 - e) * 70;
     p_slab(g, 6, ty, 300, 38, p->ink, 0, 0);
     const lib_track *tr = lib_get(a->L, a->sheet_idx);
     cover(a, g, a->sheet_idx, ART_S, 18, (int)ty + 4, 30);
@@ -686,7 +688,7 @@ static void poster_sheet(app *a, gfx *g, const char *const *items, const int *sy
     }
     for (int i = 0; i < n; i++) {
         float ei = ez_back(ez_seg(t, 40.0f * i, 40.0f * i + 260), 1.9f);
-        float y = 96 + i * 29 + (1 - ei) * 160;
+        float y = 96 - lift + i * 29 + (1 - ei) * 160;
         int foc = i == sel;
         px16 bg = foc ? p->blue : p->paper, fg = foc ? p->paper : p->ink;
         p_slab(g, 10, y, 230, 25, bg, foc ? p->ink : 0, foc ? 4 : 0);

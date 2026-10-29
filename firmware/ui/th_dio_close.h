@@ -793,6 +793,7 @@ static int dio_now(app *a, gfx *g)
         int x = x0;
         char s2[48];
         const int ty = cy + cs - 16;
+        if (a->repeat1) dio_chip(a, g, &x, ty, x1, "on repeat", H(0xeaa22c), 0);
         if (brain_is_liked(a->cur)) dio_chip(a, g, &x, ty, x1, "liked", H(0xd8382c), 0);
         int plays = brain_play_count(a->cur) + brain_ytm_plays(a->cur);
         if (plays > 0) snprintf(s2, sizeof s2, plays == 1 ? "played once" : "played %d times", plays);
@@ -818,7 +819,8 @@ static int dio_now(app *a, gfx *g)
     if (n) {
         g_fill(g, 11, dy + 10, 36, 36, RP.walnut_d);
         cover(a, g, nx, ART_S, 12, dy + 11, 34);
-        const char *lab = a->qsrc[a->qpos + 1] == QS_AUTO ? "next, autoplay" : "next";
+        const char *lab = a->repeat1 ? "on repeat; Next goes to" :
+                          a->qsrc[a->qpos + 1] == QS_AUTO ? "next, autoplay" : "next";
         txt(a, g, F_BODY10, 56, dy + 19, lab, bsub, 0);
         txt_fit(a, g, F_BOLD11, 56, dy + 32, n->title, LCD_W - 68, bink, 0);
         txt_fit(a, g, F_BODY10, 56, dy + 44, n->artist, LCD_W - 68, bsub, 0);

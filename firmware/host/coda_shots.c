@@ -525,7 +525,8 @@ int main(int argc, char **argv)
         printf("ok -> %s\n", out_dir);
         return 0;
     }
-    if (getenv("SHOTS_QCTL")) {                        /* 10-25: the Queue's Shuffle and Repeat song; the sheet's Dislike */
+    if (getenv("SHOTS_QCTL")) {                        /* the Queue's Shuffle; Now playing's Repeat song (10-27, was the
+                                                          Queue's); the sheet's Dislike */
         char nm[64];
         run(1500);
         app_open(A, V_OST); top(); key(K_SCROLL, 6); key(K_PLAY, 0); top();
@@ -538,19 +539,37 @@ int main(int argc, char **argv)
             snprintf(nm, sizeof nm, "q_shuffle_s%d", k); shot(nm);
             key(K_PLAY, 0); run(600);
             snprintf(nm, sizeof nm, "q_shuffled_s%d", k); shot(nm);
-            key(K_SCROLL, 1); key(K_PLAY, 0); run(600);
-            snprintf(nm, sizeof nm, "q_repeat_s%d", k); shot(nm);
             key(K_SCROLL, 2); key(K_MENU, 0); run(700);
             snprintf(nm, sizeof nm, "q_sheet_s%d", k); shot(nm);
             key(K_BACK, 0); run(300);
-            top(); key(K_SCROLL, 1); key(K_PLAY, 0); run(300);   /* Repeat off again */
+            /* Now playing's menu: Repeat song is its third row */
+            app_open(A, V_NOW); run(500); key(K_MENU, 0); run(700);
+            key(K_SCROLL, 2); run(300);
+            snprintf(nm, sizeof nm, "now_sheet_s%d", k); shot(nm);
+            key(K_PLAY, 0); run(900);
+            snprintf(nm, sizeof nm, "now_repeat_s%d", k); shot(nm);
+            run(2000);
+            snprintf(nm, sizeof nm, "now_repeat_tag_s%d", k); shot(nm);
+            app_open(A, V_QUEUE); run(700);
+            snprintf(nm, sizeof nm, "q_on_repeat_s%d", k); shot(nm);
+            app_open(A, V_NOW); key(K_MENU, 0); run(700); key(K_SCROLL, 2); run(300);
+            snprintf(nm, sizeof nm, "now_sheet_on_s%d", k); shot(nm);
+            key(K_PLAY, 0); run(300);                  /* Stop repeating */
         }
-        /* Repeat on: the song comes round again instead of the next */
-        app_open(A, V_QUEUE); top(); key(K_SCROLL, 1); key(K_PLAY, 0); run(300);
+        /* Repeat on: the song comes round again instead of the next ... */
+        app_open(A, V_NOW); key(K_MENU, 0); key(K_SCROLL, 2); key(K_PLAY, 0); run(300);
         plat_play st0; plat_player(&st0);
         run(st0.length_ms - st0.elapsed_ms + 3000);
         plat_play st1; plat_player(&st1);
         printf("repeat: %u -> %u (%u ms in)\n", (unsigned)st0.idx, (unsigned)st1.idx, (unsigned)st1.elapsed_ms);
+        /* ... until another song starts: Next moves on and Repeat is off for that one */
+        key(K_NEXT, 0); run(1500);
+        plat_play st2; plat_player(&st2);
+        run(st2.length_ms - st2.elapsed_ms + 3000);
+        plat_play st3; plat_player(&st3);
+        printf("next: %u -> %u, then %u (%s)\n", (unsigned)st1.idx, (unsigned)st2.idx, (unsigned)st3.idx,
+               st3.idx != st2.idx ? "repeat went off" : "STILL REPEATING");
+        snprintf(nm, sizeof nm, "now_after_next"); shot(nm);
         printf("ok -> %s\n", out_dir);
         return 0;
     }
