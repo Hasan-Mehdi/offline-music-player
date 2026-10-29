@@ -21,7 +21,7 @@ radio.bin (little-endian):
   u8  game[n]                      game series id, 0 none (franchise.NAMES order + 1)
   u32 channel[n]                   its first credited artist (radio.credits), 0 unknown
   u32 channel2[n]                  its second, 0 none ("Shofu, OmarCameUp")
-  u32 work[n]                      the song under the version (radio.work_key, crc32), 0 none
+  u32 work[n]                      the song under the version (radio.works, crc32), 0 none
   {u32 idx, i16 score*1000} [n][K] the seed's radio, best first
   i8  s2v[n][dim]                  song2vec * 127, all zero without one
   "SHR1" u8 ashare[n] u8 gshare[n] each seed's radio's share for its channel / game series

@@ -206,6 +206,62 @@ def work_key(title, artist):
     return f"{c[0] if c else ''}|{t}"
 
 
+SAME_SHORT = 0.6         # same_recordings.csv: melody agreeing on this much of the shorter song
+SAME_LONG = 0.45         # ... and of the longer (a track inside a long compilation is not it)
+
+
+def load_same(path, short=SAME_SHORT, long=SAME_LONG):
+    """[(a, b)] pairs of songs that are one song (scripts/same_recordings.py), [] without the
+    file. At 0.6 they are re-uploads, edits and faithful covers (35 uploads of "Stay With
+    Me", ten "My Mind"s); Act 1 / Act 2 of one zone (~0.47) stay two songs."""
+    import csv
+    try:
+        with open(path, newline="", encoding="utf-8") as f:
+            return [(r["a"], r["b"]) for r in csv.DictReader(f)
+                    if float(r["cover_short"]) >= short and float(r["cover_long"]) >= long]
+    except OSError:
+        return []
+
+
+def works(tracks, same=()):
+    """{vid: work}: versions of one song share it. `tracks`: [(vid, title, artist)]; versions
+    by name (work_key) and by melody (`same`, load_same()), joined transitively. 10-27 the
+    H2 played four "My Mind"s back to back on a Signs radio: re-uploads under each guest
+    rapper's name ("Big GZ - My Mind (feat. Vxlious)", "Chris Steez - Broken Mind"), so ten
+    names, one song."""
+    par = {}
+
+    def find(x):
+        while par.get(x, x) != x:
+            par[x] = par.get(par[x], par[x])
+            x = par[x]
+        return x
+
+    def union(a, b):
+        a, b = find(a), find(b)
+        if a != b:
+            par[max(a, b)] = min(a, b)
+
+    key = {}
+    for v, title, artist in tracks:
+        k = work_key(title, artist)
+        if k:
+            key[v] = k
+            union(("w", k), ("v", v))
+    for a, b in same:
+        union(("v", a), ("v", b))
+    # a group's name: its smallest work_key (stable across runs while the group keeps it)
+    name = {}
+    for v, k in key.items():
+        r = find(("v", v))
+        name[r] = min(name.get(r, k), k)
+    for a, b in same:
+        for v in (a, b):
+            r = find(("v", v))
+            name.setdefault(r, f"|{min(a, b)}")
+    return {v: name[find(("v", v))] for v in {*key, *(x for p in same for x in p)}}
+
+
 def stick(groups, k=None):
     """{group: how much YT Music's radios started on a song of that group (a channel, a game
     series) keep to it, as a multiple of the average group's share}, shrunk toward 1 by
