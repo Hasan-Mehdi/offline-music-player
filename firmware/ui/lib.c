@@ -2,20 +2,30 @@
 #include "omp_pack.h"
 #include "../plat/plat.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 const int art_px[3] = { 32, 112, 168 };
 static const char art_key[3] = { 's', 'm', 'l' };
 
 #define CACHE 64
-#define SHARD_BYTES 2000000000u       /* = scripts/h2_assets.py SHARD_BYTES */
-#define MAX_SHARDS 4
+/* The covers are fixed-size records in art_<size>_<n>.bin, each file shard_bytes long at most
+ * (scripts/h2_assets.py SHARD_BYTES; /.coda/art_shard.txt says which, 2 GB before 2026-10-25).
+ * Small files, because Rockbox seeks a file by walking its cluster chain -- from the start for
+ * a seek backwards -- and a 2 GB file's chain is thousands of FAT sectors against a 64-sector
+ * disk cache: each cover the Wheel brought in cost a walk like that, and it lagged. */
+#define SHARD_LEGACY 2000000000u
+#define MAX_SHARDS 256
+#define ART_FDS 8                     /* shards open at once (Rockbox allows 31 files) */
 
 struct lib {
     const omp_pack *pk;
     uint32_t n;
     int fd_artidx;
-    int fd_art[3][MAX_SHARDS];        /* opened lazily: -2 = not yet tried */
+    uint32_t shard_bytes;
+    struct { int fd, size, shard; uint32_t used; } afd[ART_FDS];   /* fd -1 = free */
+    uint8_t missing[3][MAX_SHARDS / 8];
+    uint32_t afd_clock, slow_n;
     lib_track cache[CACHE];
     uint32_t used[CACHE], clock;
     uint32_t n_artists;
@@ -31,8 +41,10 @@ lib *lib_open(const void *pack)
     L->pk = (const omp_pack *)pack;
     L->n = L->pk->n;
     L->fd_artidx = plat_open("art.idx");
-    for (int k = 0; k < 3; k++)
-        for (int s = 0; s < MAX_SHARDS; s++) L->fd_art[k][s] = -2;
+    for (int i = 0; i < ART_FDS; i++) L->afd[i].fd = -1;
+    char *cfg = plat_load("art_shard.txt", NULL);
+    long sb = cfg ? strtol(cfg, NULL, 10) : 0;
+    L->shard_bytes = sb >= 1000000 ? (uint32_t)sb : SHARD_LEGACY;
     for (int i = 0; i < CACHE; i++) L->cache[i].idx = LIB_NONE;
     size_t len = 0;
     uint8_t *runs = plat_load("artists.bin", &len);
@@ -80,6 +92,30 @@ const lib_track *lib_get(lib *L, uint32_t idx)
     return t;
 }
 
+/* the shard's file, from the few kept open (the least lately used goes for a new one) */
+static int art_fd(lib *L, int size, uint32_t shard)
+{
+    int victim = 0;
+    for (int i = 0; i < ART_FDS; i++) {
+        if (L->afd[i].fd >= 0 && L->afd[i].size == size && L->afd[i].shard == (int)shard) {
+            L->afd[i].used = ++L->afd_clock;
+            return L->afd[i].fd;
+        }
+        if (L->afd[i].fd < 0 || (L->afd[victim].fd >= 0 && L->afd[i].used < L->afd[victim].used)) victim = i;
+    }
+    if (L->missing[size][shard / 8] & (1u << (shard % 8))) return -1;
+    char name[24];
+    snprintf(name, sizeof name, "art_%c_%u.bin", art_key[size], (unsigned)shard);
+    int fd = plat_open(name);
+    if (fd < 0) { L->missing[size][shard / 8] |= (uint8_t)(1u << (shard % 8)); return -1; }
+    if (L->afd[victim].fd >= 0) plat_close(L->afd[victim].fd);
+    L->afd[victim].fd = fd;
+    L->afd[victim].size = size;
+    L->afd[victim].shard = (int)shard;
+    L->afd[victim].used = ++L->afd_clock;
+    return fd;
+}
+
 int lib_art(lib *L, uint32_t idx, int size, px16 *out)
 {
     if (idx >= L->n || L->fd_artidx < 0) return -1;
@@ -87,17 +123,17 @@ int lib_art(lib *L, uint32_t idx, int size, px16 *out)
     if (plat_pread(L->fd_artidx, b, 4, idx * 4) != 4) return -1;
     uint32_t slot = rd32(b);
     if (slot == LIB_NONE) return -1;
-    uint32_t bytes = (uint32_t)art_px[size] * art_px[size] * 2, cap = SHARD_BYTES / bytes;
+    uint32_t bytes = (uint32_t)art_px[size] * art_px[size] * 2, cap = L->shard_bytes / bytes;
     uint32_t shard = slot / cap;
     if (shard >= MAX_SHARDS) return -1;
-    int *fd = &L->fd_art[size][shard];
-    if (*fd == -2) {
-        char name[24];
-        snprintf(name, sizeof name, "art_%c_%u.bin", art_key[size], (unsigned)shard);
-        *fd = plat_open(name);
-    }
-    if (*fd < 0) return -1;
-    return plat_pread(*fd, out, (int)bytes, (slot % cap) * bytes) == (int)bytes ? 0 : -1;
+    uint32_t t0 = plat_ms();
+    int fd = art_fd(L, size, shard);
+    if (fd < 0) return -1;
+    int ok = plat_pread(fd, out, (int)bytes, (slot % cap) * bytes) == (int)bytes;
+    uint32_t ms = plat_ms() - t0;
+    if (ms >= 30 && L->slow_n++ < 40)                 /* for the log: is it the card? */
+        plat_log("lib: cover %u (%c, shard %u) took %u ms", (unsigned)idx, art_key[size], (unsigned)shard, (unsigned)ms);
+    return ok ? 0 : -1;
 }
 
 uint32_t lib_n_artists(const lib *L) { return L->n_artists; }

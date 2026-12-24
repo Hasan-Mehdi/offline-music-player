@@ -26,6 +26,7 @@
 #define SESSION_MAX 512
 #define TRACKS_MAX 4096
 #define QMAX 256
+#define QROW_SONG 1              /* the Queue list: Shuffle, then the songs */
 #define SHELF_N 12                /* covers on a shelf's strip */
 #define SHELF_ALL 400             /* songs in a shelf's list: what's still fresh of the card's pool */
 #define STALL_MS 6000             /* "playing" and the clock stood still this long: stuck */
@@ -63,8 +64,9 @@ struct app {
     /* wheel */
     uint32_t pool[POOL_N];
     int n_pool, target, layout_b, spun;
-    float s;
-    uint32_t spin_ms;
+    int art_pending;                     /* the Wheel has covers still to read: another frame soon */
+    float s, spin_rate;                   /* spin_rate: detents lately, decaying (a quick turn goes further) */
+    uint32_t spin_ms, spin_t;
     /* textures */
     tex_slot ts[NT_S], tm[NT_M], tl[NT_L];
     uint32_t tex_clock;
@@ -91,7 +93,12 @@ struct app {
     list_state ls[V_COUNT];
     uint32_t *tracks;
     int n_tracks, tracks_kind, n_actions;
+    uint32_t *hist_when;                  /* History: when each was last played, and */
+    uint16_t *hist_day;                   /* how many times that day (Diorama's days) */
     uint32_t tracks_crate;
+    /* Songs and Artists start past the artists whose names show nothing (lib_blank_name):
+     * the PC sorts them first, an accent mark alone or nothing at all ("" < "a") */
+    uint32_t art_skip, song_skip;
     char tracks_title[112];
     /* crates */
     crates cr[3];
@@ -125,6 +132,8 @@ struct app {
     int sheet, sheet_sel;
     uint32_t sheet_idx;
     int sheet_qpos;
+    int repeat1;                         /* the song plays again when it ends (Now playing's Repeat song) */
+    uint32_t repeat_idx;                 /* ... this song: another one starting turns it off */
     /* the queue on the card (q_save), brightness waiting to be saved */
     uint32_t qsave_ms, bright_ms;
     int qsave_dirty, bright_dirty;
@@ -166,11 +175,11 @@ static const int menu_view[N_MENU] = { V_WHEEL, V_NOW, V_QUEUE, V_EXPLORE, V_SEA
  * value live (brightness shows at once), Play or Back sets it. */
 enum { SR_SLEEP, SR_THEME, SR_LAYOUT, SR_TICKS, SR_PEEK, SR_VIZ, SR_AUTOPLAY, SR_KEEP,
        SR_SCREEN, SR_BRIGHT, SR_POWEROFF, SR_VOLMAX, SR_BASS, SR_TREBLE, SR_BT, SR_UNPLUG,
-       SR_CLOCK, SR_COUNT };
+       SR_CLOCK, SR_PTEST, SR_COUNT };
 static const char *const sr_label[SR_COUNT] = {
     "Sleep timer", "Theme", "Wheel style", "Wheel clicks", "Wheel peek", "Visualizer",
     "Autoplay", "Keep playing", "Screen off after", "Brightness", "Power off idle",
-    "Volume limit", "Bass", "Treble", "Bluetooth", "Headphones out", "Clock" };
+    "Volume limit", "Bass", "Treble", "Bluetooth", "Headphones out", "Clock", "Power test" };
 static int sr_dev(int r)
 {
     switch (r) {
@@ -276,6 +285,16 @@ static const px16 *tex_get(app *a, uint32_t idx, int size)
     return t->ok ? t->px : NULL;
 }
 
+/* the cover if it's already loaded, else NULL (nothing read from the card) */
+static const px16 *tex_cached(app *a, uint32_t idx, int size)
+{
+    tex_slot *slots = size == ART_S ? a->ts : size == ART_M ? a->tm : a->tl;
+    int n = size == ART_S ? NT_S : size == ART_M ? NT_M : NT_L;
+    for (int i = 0; i < n; i++)
+        if (slots[i].px && slots[i].idx == idx) { slots[i].used = ++a->tex_clock; return slots[i].ok ? slots[i].px : NULL; }
+    return NULL;
+}
+
 static void cover(app *a, gfx *g, uint32_t idx, int size, int x, int y, int px)
 {
     const px16 *t = idx == LIB_NONE ? NULL : tex_get(a, idx, size);
@@ -315,7 +334,10 @@ static void wheel_refresh(app *a)
     a->n_pool = brain_wheel(a->pool, POOL_N, (double)plat_now());
     a->s = 0;                                      /* always opens at the top of the list, like the web's */
     a->target = 0;
-    a->spun = 0;
+    /* its song previews as soon as it opens, playing or not (the user, 2026-10-25: "it should
+     * be playing the preview ... until I either choose one or go back") */
+    a->spun = 1;
+    a->spin_ms = a->now_ms - PEEK_AFTER_MS + 250;
 }
 
 static void set_tracks(app *a, int kind, const char *title)
@@ -327,9 +349,10 @@ static void set_tracks(app *a, int kind, const char *title)
     a->ls[V_TRACKS].top = 0;
 }
 
-static void ost_rows(app *a)
+/* Soundtracks and Genres: the crates as rows, a divider row wherever the section changes */
+static void crate_rows_of(app *a, int kind)
 {
-    const crates *c = &a->cr[CK_OST];
+    const crates *c = &a->cr[kind];
     a->n_crate_rows = 0;
     uint32_t prev = 0xFFFFFFFFu;
     for (uint32_t i = 0; i < c->n && a->n_crate_rows < 1022; i++) {
@@ -342,7 +365,8 @@ static void ost_rows(app *a)
 
 static int crate_row_is_header(app *a, int row)
 {
-    return a->view == V_OST && row >= 0 && row < a->n_crate_rows && a->crate_rows[row] < 0;
+    return (a->view == V_OST || a->view == V_GENRES) && row >= 0 && row < a->n_crate_rows &&
+           a->crate_rows[row] < 0;
 }
 
 static void draw_shelves(app *a);
@@ -356,25 +380,24 @@ static void open_view(app *a, int v)
     if (v == V_WHEEL) wheel_refresh(a);
     if (v == V_ARTISTS) a->ls[V_ARTISTS].n = (int)lib_n_artists(a->L);
     if (v == V_EXPLORE) { a->crate_kind = CK_EXPLORE; a->shelves_drawn = 0; draw_shelves(a); }
-    if (v == V_OST) {
-        a->crate_kind = CK_OST;
-        ost_rows(a);
-        a->ls[V_OST].n = a->n_crate_rows;
-        while (crate_row_is_header(a, a->ls[V_OST].sel)) a->ls[V_OST].sel++;
+    if (v == V_OST || v == V_GENRES) {
+        a->crate_kind = v == V_OST ? CK_OST : CK_GENRE;
+        crate_rows_of(a, a->crate_kind);
+        a->ls[v].n = a->n_crate_rows;
+        while (crate_row_is_header(a, a->ls[v].sel)) a->ls[v].sel++;
     }
-    if (v == V_GENRES) { a->crate_kind = CK_GENRE; a->ls[V_GENRES].n = (int)a->cr[CK_GENRE].n; }
     if (v == V_BT) bt_open(a);
     if (v == V_SETTINGS) { a->set_group = -1; settings_rows(a); }    /* the panels first */
     if (v == V_SAVED) { a->ls[V_SAVED].n = sv_load(); a->ls[V_SAVED].sel = 0; a->ls[V_SAVED].top = 0; }
     if (v == V_QUEUE) {
-        a->ls[V_QUEUE].n = a->qn + 2;
-        a->ls[V_QUEUE].sel = a->qpos > 0 ? a->qpos : 0;
-        a->ls[V_QUEUE].top = (float)(a->qpos > 1 ? a->qpos - 1 : 0);
+        a->ls[V_QUEUE].n = a->qn + 4;
+        a->ls[V_QUEUE].sel = QROW_SONG + a->qpos;
+        a->ls[V_QUEUE].top = (float)(a->qpos > 0 ? a->qpos : 0);
     }
     if (v == V_TRACKS) {
         switch (a->tracks_kind) {
         case TK_LIKED: a->n_tracks = brain_liked(a->tracks, TRACKS_MAX); break;
-        case TK_HISTORY: a->n_tracks = brain_history(a->tracks, TRACKS_MAX); break;
+        case TK_HISTORY: a->n_tracks = brain_history_days(a->tracks, a->hist_when, a->hist_day, TRACKS_MAX); break;
         case TK_SONGS: a->n_tracks = (int)lib_n(a->L); break;     /* virtual: idx == row */
         default: break;
         }
@@ -397,8 +420,48 @@ void app_set_night(app *a, int night) { a->night_mode = night; }
 
 static uint32_t track_at(app *a, int i)
 {
-    return a->tracks_kind == TK_SONGS ? (uint32_t)i : a->tracks[i];
+    uint32_t n = lib_n(a->L);
+    return a->tracks_kind == TK_SONGS ? (n ? ((uint32_t)i + a->song_skip) % n : 0) : a->tracks[i];
 }
+
+/* the Artists list's row i: the artist number (the blank names come last, not first) */
+static uint32_t artist_at(app *a, int i)
+{
+    uint32_t n = lib_n_artists(a->L);
+    return n ? ((uint32_t)i + a->art_skip) % n : 0;
+}
+
+static int artist_row(app *a, uint32_t ar)
+{
+    uint32_t n = lib_n_artists(a->L);
+    return n ? (int)((ar + n - a->art_skip % n) % n) : 0;
+}
+
+/* a name that shows nothing: only spaces, accent marks with no letter under them, zero-width
+ * and filler characters */
+static int blank_name(const char *s)
+{
+    const unsigned char *u = (const unsigned char *)s;
+    while (*u) {
+        uint32_t c = *u;
+        int n = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+        if (n > 1) {
+            c &= 0x3Fu >> (n - 1);
+            for (int k = 1; k < n && u[k]; k++) c = c << 6 | (u[k] & 0x3F);
+        }
+        for (int k = 0; k < n && *u; k++) u++;
+        if (c <= ' ' || c == 0xA0 || c == 0xAD || (c >= 0x300 && c < 0x370) || (c >= 0x483 && c < 0x48A) ||
+            (c >= 0x591 && c < 0x5C8) || (c >= 0x610 && c < 0x61B) || (c >= 0x64B && c < 0x660) || c == 0x670 ||
+            (c >= 0x6D6 && c < 0x6EE) || c == 0x115F || c == 0x1160 || (c >= 0x200B && c < 0x2010) ||
+            (c >= 0x202A && c < 0x202F) || (c >= 0x2060 && c < 0x2065) || c == 0x3000 || c == 0x3164 ||
+            (c >= 0xFE00 && c < 0xFE10) || c == 0xFEFF || c == 0xFFA0)
+            continue;
+        return 0;
+    }
+    return 1;
+}
+
+static const char *artist_name(const char *s) { return blank_name(s) ? "No name" : s; }
 
 /* ------------------------------------------------------------------ the queue */
 static void q_set(app *a, const uint32_t *idx, int n, int start, int src)
@@ -500,6 +563,38 @@ static void q_remove(app *a, int pos)
     a->qn--;
     if (pos < a->qpos) a->qpos--;
     a->qsave_dirty = 1;
+}
+
+/* Shuffle: what's still to come in a new order; the song playing plays on. The player's
+ * queue is laid again behind it (out from the end, back in at the end) */
+static void q_shuffle(app *a)
+{
+    int from = a->qpos + 1, n = a->qn - from;
+    if (!a->cur_valid || n < 2) { say(a, "Nothing after this to shuffle"); return; }
+    uint32_t r = plat_ms() * 2654435761u ^ (uint32_t)plat_now();
+    for (int i = a->qn - 1; i > from; i--) {
+        r = r * 1664525u + 1013904223u;
+        int j = from + (int)((r >> 8) % (uint32_t)(i - from + 1));
+        uint32_t t = a->q[i]; a->q[i] = a->q[j]; a->q[j] = t;
+        uint8_t s = a->qsrc[i]; a->qsrc[i] = a->qsrc[j]; a->qsrc[j] = s;
+    }
+    int ok = 1;
+    for (int i = a->qn - 1; i >= from && ok; i--) ok = plat_queue_remove(i) == 0;
+    if (ok) for (int i = from; i < a->qn; i++) plat_queue_add(a->q[i], 0);
+    else plat_play_tracks(a->q, a->qn, a->qpos, a->ps.elapsed_ms);   /* where it can't take songs out */
+    a->qsave_dirty = 1;
+    say(a, "Shuffled what's next");
+}
+
+/* Repeat song, from Now playing's menu: the song plays again as it ends until another one
+ * starts, by Next, the Wheel, the queue... (the user, 2026-10-27: it was in the Queue and
+ * stayed on for every song after) */
+static void q_repeat(app *a, int on)
+{
+    a->repeat1 = on;
+    a->repeat_idx = a->cur;
+    plat_repeat_one(on);
+    say(a, on ? "On repeat. Another song starting stops it." : "Repeat off");
 }
 
 /* ------------------------------------------------------------------ the queue across power-off
@@ -638,11 +733,14 @@ static int autoplay_fill(app *a, double now)
     if (ahead >= PLAN_LOW) return 0;
     uint32_t plan[PLAN_N];
     char why[160];
+    uint32_t t0 = plat_ms();
     int got = brain_plan(a->cur, a->session, a->n_session - 1, a->q + a->qpos + 1, ahead,
                          BRAIN_OUT_COMPLETE, 0.0f, now, plan, PLAN_N - ahead, why, sizeof why);
+    uint32_t t1 = plat_ms();
     if (!got) return ahead ? 0 : autoplay_add(a, now);
     memcpy(a->why_auto, why, sizeof why);
     for (int i = 0; i < got; i++) q_add(a, plan[i], 0, QS_AUTO);
+    plat_log("radio: planned %d in %u ms, queued in %u ms", got, (unsigned)(t1 - t0), (unsigned)(plat_ms() - t1));
     a->auto_idx = plan[got - 1];
     return got;
 }
@@ -720,6 +818,7 @@ static void autoplay_tick(app *a)
                  auto_pick, a->why);
         a->cur = a->ps.idx;
         a->cur_valid = 1;
+        if (a->repeat1 && a->cur != a->repeat_idx) q_repeat(a, 0);  /* you moved on from it */
         if (a->pick_on && a->cur != a->pick_song) a->pick_on = 0;   /* left before it counted */
         if (a->qsrc[at] != QS_AUTO) brain_radio_seed(a->cur);   /* you chose it: autoplay goes on from it */
         brain_log(a->cur, EV_PLAY, 0, now);
@@ -735,6 +834,7 @@ static void autoplay_tick(app *a)
         a->ps.elapsed_ms >= PICK_KEEP_MS) {
         brain_wheel_pick(a->pick_item, now);
         a->pick_on = 0;
+        if (a->view != V_WHEEL) a->n_pool = brain_wheel(a->pool, POOL_N, now);   /* the home's Wheel panel shows it */
     }
     if (a->ps.active) { a->last_elapsed = a->ps.elapsed_ms; a->last_len = a->ps.length_ms; }
 }
@@ -815,13 +915,7 @@ static void peek_back(app *a, int play)
     a->peeking = 0;
     a->peek_ignore_until = a->now_ms + 3000;
     if (!a->peek_was_active || !a->qn) { plat_stop(); a->cur_valid = 0; return; }
-    uint32_t at = a->peek_saved_ms + (a->peek_was_playing ? a->now_ms - a->peek_t0 : 0);
-    uint32_t len = (uint32_t)brain_duration(a->q[a->qpos]) * 1000u;
-    int pos = a->qpos;
-    if (len && at + 3000 > len) {                  /* it would have ended meanwhile */
-        if (pos + 1 < a->qn) { pos++; at = 0; } else at = len > 3000 ? len - 3000 : 0;
-    }
-    plat_play_tracks(a->q, a->qn, pos, at);
+    plat_play_tracks(a->q, a->qn, a->qpos, a->peek_saved_ms);   /* on from where it was (the user, 2026-10-25) */
     if (!a->peek_was_playing && !play) plat_toggle();
 }
 
@@ -918,12 +1012,26 @@ static int draw_battery(app *a, gfx *g, int x_right, int y_base)
     return w;
 }
 
+/* the time as the user reads it: 12-hour, "6:38 pm" (the user, 10-25: not military) */
+static void hour12(int h, int *h12, const char **ampm)
+{
+    *h12 = h % 12 ? h % 12 : 12;
+    *ampm = h < 12 ? "am" : "pm";
+}
+
+static void clock_text(char *s, size_t n)
+{
+    int h, m, h12;
+    const char *ap;
+    plat_clock(&h, &m);
+    hour12(h, &h12, &ap);
+    snprintf(s, n, "%d:%02d %s", h12, m, ap);
+}
+
 static void draw_status(app *a, gfx *g, int x_right, int y)
 {
     char s[16];
-    int h, m;
-    plat_clock(&h, &m);
-    snprintf(s, sizeof s, "%02d:%02d", h, m);
+    clock_text(s, sizeof s);
     int bw = draw_battery(a, g, x_right, y);
     txt_right(a, g, F_MONO10, x_right - (bw ? bw + 8 : 0), y, s, P(a)->sub);
 }
@@ -952,6 +1060,8 @@ static const char *const G_NAME[G_COUNT] = { "Sleep", "Sound", "Screen", "Theme"
 
 static int view_sec(app *a);
 static float cursor_y(app *a, int target);
+static void cursor_clip(gfx *g, int y0, int y1, int save[2]);
+static void cursor_unclip(gfx *g, const int save[2]);
 static int menu_item_at(const app *a, int pos);
 static void draw_nowbar(app *a, gfx *g);
 
@@ -1004,7 +1114,7 @@ static void list_follow(list_state *l, int visible)
 }
 
 float app_daylight(float hour, float *across);   /* the sun (below): Diorama's window */
-#include "th_poster.h"
+enum { SK_SAKURAI, SK_DIO };                     /* the themes (SKINS below) */
 /* what each menu item is, in a line (themes that say it) */
 static const char *const MENU_DESC[N_MENU] = {
     "Spin through your songs, covers on a wheel.", "What's on, and what comes next.",
@@ -1012,15 +1122,15 @@ static const char *const MENU_DESC[N_MENU] = {
     "Spell a song or an artist with the wheel.", "Songs, artists, genres, soundtracks, history, games.",
     "Every song you held Play on.", "Sleep, sound, screen, theme, Bluetooth, clock." };
 
-/* Diorama's home carries your Bluetooth devices too: cards pinned on a board on the wall
- * left of the monitor, where there was room (the user, 2026-10-19), next after the posters
- * on the wheel's way round. Item N_MENU + k is card k, from the top: Play connects it (or
+/* The home carries your Bluetooth devices too -- on Diorama cards pinned on a board on the
+ * wall left of the monitor (the user, 2026-10-19), on Sakurai tags along the masthead --
+ * next after the last item on the wheel's way round. Item N_MENU + k is card k, from the top: Play connects it (or
  * lets go of it), hold Play opens Bluetooth. */
 #define RACK_MAX 3
 enum { RK_IDLE, RK_OFF, RK_CONNECTING, RK_ON, RK_PLAYING, RK_PAIR };
 static int rack_n(const app *a)
 {
-    if (a->skin != 7 || !a->bt_has) return 0;
+    if (!a->bt_has) return 0;
     int n = 0;
     for (int i = 0; i < a->bt_ndev; i++) n += a->bt_dev[i].paired != 0;
     return n > RACK_MAX ? RACK_MAX : n ? n : 1;          /* none yet: one card, to pair some */
@@ -1082,14 +1192,45 @@ static void rack_desc(const app *a, int k, char *out, size_t n)
     default: snprintf(out, n, "Play: connect %s. Hold: Bluetooth.", nm); break;
     }
 }
+enum { RI_PHONES, RI_BUDS, RI_CAR, RI_PAIR };
+/* what a device is, from its name */
+static int rack_kind(const char *nm)
+{
+    char l[48];
+    size_t i = 0;
+    for (; nm[i] && i < sizeof l - 1; i++) l[i] = (char)(nm[i] >= 'A' && nm[i] <= 'Z' ? nm[i] - 'A' + 'a' : nm[i]);
+    l[i] = 0;
+    static const char *const BUDS[] = { "buds", "pods", "earbud", "wf-", "ear (", "freebuds", "tws" };
+    static const char *const CAR[] = { "car", "multimedia", "toyota", "corolla", "honda", "ford", "sync", "uconnect",
+                                       "mazda", "hyundai", "kia", "nissan", "subaru", "audi", "bmw", "vw ", "auto" };
+    for (size_t k = 0; k < sizeof BUDS / sizeof BUDS[0]; k++) if (strstr(l, BUDS[k])) return RI_BUDS;
+    for (size_t k = 0; k < sizeof CAR / sizeof CAR[0]; k++) if (strstr(l, CAR[k])) return RI_CAR;
+    return RI_PHONES;
+}
+
+/* the biggest of fonts[] (each with its most lines) that shows s whole in w; else the last,
+ * its last line cut. The font it chose; lines and *nl filled */
+static int fit_wrap(app *a, const int *fonts, const int *maxl, int nf, const char *s, int w,
+                    char lines[][TEXT_LINE_MAX], int *nl)
+{
+    static char tmp[9][TEXT_LINE_MAX];
+    for (int i = 0; i < nf; i++)
+        if (i == nf - 1 || text_wrap(F(a, fonts[i]), s, w, maxl[i] + 1, 0, tmp) <= maxl[i]) {
+            *nl = text_wrap(F(a, fonts[i]), s, w, maxl[i], 0, lines);
+            return fonts[i];
+        }
+    return fonts[nf - 1];
+}
+
+#include "th_poster.h"
 #include "th_pixel.h"
 #include "th_room.h"
 #include "posters.h"
 #include "th_dio.h"
 #include "th_dio_close.h"
 #include "th_dio_in.h"
-#include "th_jtd.h"
-#include "th_crd.h"
+#include "th_dio_crate.h"
+#include "th_dio_lists.h"
 #include "th_anim.h"
 #include "games.h"
 
@@ -1115,22 +1256,13 @@ typedef struct {
 static const skin SKINS[] = {
     { "Sakurai", poster_page, poster_header, poster_row, poster_label, poster_button, nowbar_poster,
       poster_home, poster_now, poster_mosaic, poster_shelf, poster_key, poster_sheet, PA_ORDER, NULL },
-    { "Room", px_page, px_header, px_row, px_label, px_button, px_nowbar,
-      room_home, room_now, px_mosaic, px_shelf, px_key, px_sheet, PA_ORDER, px_pal },
-    { "Jukebox", jb_page, jb_header, jb_row, px_label, px_button, jb_nowbar,
-      jb_home, NULL, px_mosaic, px_shelf, px_key, px_sheet, NULL, jb_pal },
-    { "Toybox", tb_page, tb_header, tb_row, px_label, px_button, tb_nowbar,
-      tb_home, NULL, px_mosaic, px_shelf, px_key, px_sheet, NULL, tb_pal },
-    { "Deck", dk_page, dk_header, dk_row, px_label, px_button, dk_nowbar,
-      dk_home, NULL, px_mosaic, px_shelf, px_key, px_sheet, NULL, dk_pal },
-    { "Crate", cr_page, px_header, cr_row, px_label, px_button, px_nowbar,
-      cr_home, NULL, px_mosaic, px_shelf, px_key, px_sheet, NULL, cr_pal },
-    { "Receiver", rx_page, rx_header, rx_row, px_label, px_button, rx_nowbar,
-      rx_home, rx_now, px_mosaic, px_shelf, px_key, px_sheet, NULL, rx_pal },
     { "Diorama", dio_page, dio_header, dio_row, dio_label, dio_button, px_nowbar,
       dio_home, dio_now, dio_mosaic, dio_prints, dio_key, px_sheet, DIO_ORDER, px_pal },
 };
 #define N_SKINS ((int)(sizeof SKINS / sizeof SKINS[0]))
+/* settings.txt's skin= from before 2026-10-25, when there were eight: Diorama was 7 and Room
+ * 1 (its nearest is Diorama); Jukebox .. Receiver go to Sakurai */
+static int skin_of_saved(int v) { return v == 1 || v == 7 ? SK_DIO : 0; }
 
 static const skin *SK(const app *a) { return &SKINS[a->skin >= 0 && a->skin < N_SKINS ? a->skin : 0]; }
 void app_set_skin(app *a, int skin)
@@ -1251,7 +1383,7 @@ float app_daylight(float hour, float *across)
     if (across) *across = (t - rise) / (float)(set - rise > 60 ? set - rise : 60);
     return d;
 }
-static int has_night(int skin) { return skin == 1 || skin == 7; }
+static int has_night(int skin) { return skin == SK_DIO; }
 
 /* the theme saved in /.coda/settings.txt: the power-on animation plays before the app loads.
  * -1 when the file can't be read -- on the H2 the first boot frame is drawn before the card
@@ -1269,7 +1401,7 @@ int app_saved_skin(void)
     const char *p = strstr(buf, "skin="), *q = strstr(buf, "theme=");
     int sk = p ? atoi(p + 5) : 0;
     saved_theme = q ? atoi(q + 6) : 0;
-    return sk >= 0 && sk < N_SKINS ? sk : 0;
+    return skin_of_saved(sk);
 }
 
 void app_boot_draw(int skin, gfx *g, uint32_t t)
@@ -1292,6 +1424,7 @@ static int menu_item_at(const app *a, int pos)
 int app_menu_item(app *a) { return menu_item_at(a, a->ls[V_MENU].sel); }
 int app_skin(const app *a) { return a->skin; }
 
+int app_view(const app *a) { return a->view; }
 static int view_sec(app *a)
 {
     switch (a->view) {
@@ -1345,6 +1478,17 @@ static float cursor_y(app *a, int target)
     a->cur_y = u >= 1 ? (float)target : a->cur_from + (target - a->cur_from) * ez_back(u, 2.2f);
     return a->cur_y;
 }
+
+/* the cursor drawn only on its own row, from y0 to y1 (inside the clip there is): sliding
+ * across the rows it covered their words while the wheel turned (the user, 10-25) */
+static void cursor_clip(gfx *g, int y0, int y1, int save[2])
+{
+    save[0] = g->cy0; save[1] = g->cy1;
+    if (y0 > g->cy0) g->cy0 = y0 < g->cy1 ? y0 : g->cy1;
+    if (y1 < g->cy1) g->cy1 = y1 > g->cy0 ? y1 : g->cy0;
+}
+
+static void cursor_unclip(gfx *g, const int save[2]) { g->cy0 = save[0]; g->cy1 = save[1]; }
 
 /* one track row: [its number,] the cover, title, artist, a right-hand note (the duration
  * unless given) */
@@ -1411,12 +1555,21 @@ static void wheel_frame_fill(app *a, wheel_frame *f, int *focused)
     f->frac = a->s - b0;
     f->settled = fabsf(a->s - a->target) < 0.02f;
     int n = a->n_pool;
-    /* a history, not a loop: newest first, nothing before the start or past the end */
-    for (int dd = -5; dd <= 5; dd++) {
-        int i = b0 + dd;
+    /* a history, not a loop: newest first, nothing before the start or past the end. Covers
+     * come off the card a few a frame while it turns, the nearest first (the rest fill in as
+     * it slows), so a quick turn isn't held up by reading eleven of them */
+    int budget = fabsf(a->target - a->s) > 1.2f ? 2 : 1;      /* still: one a frame, so opening it doesn't
+                                                                 * stall a second on eleven reads (10-25) */
+    a->art_pending = 0;
+    for (int j = 0; j <= 10; j++) {
+        int dd = j & 1 ? (j + 1) / 2 : -(j / 2), i = b0 + dd;
         if (i < 0 || i >= n) continue;
         f->show[dd + 5] = 1;
-        f->tex[dd + 5] = tex_get(a, pool_song(a, i), ART_M);
+        uint32_t song = pool_song(a, i);
+        const px16 *t = tex_cached(a, song, ART_M);
+        if (!t && budget > 0) { budget--; t = tex_get(a, song, ART_M); }
+        if (!t && song != LIB_NONE) a->art_pending = 1;
+        f->tex[dd + 5] = t;
     }
     *focused = n ? fx_clamp(b0, 0, n - 1) : -1;
     if (*focused >= 0) f->label = tex_get(a, pool_song(a, *focused), ART_M);
@@ -1470,17 +1623,18 @@ static void draw_wheel(app *a, gfx *g)
         txt_right(a, g, F_MONO10, 316, 233, pos, p->sub);
     } else {
         wheel_draw(g, p, &WHEEL_B, &f);
+        draw_status(a, g, 316, 12);
+        txt(a, g, F_MONO10, 4, 12, pos, p->sub, 0);
         if (focused >= 0) {
             const char *title, *artist;
             if (pool_text(a, focused, &title, &artist)) {
                 char up[TEXT_LINE_MAX * 2];
                 utf8_upper(title, up, sizeof up);
-                txt_center(a, g, F_POSTER18, 160, 24, up, 236, p->ink, T_TRACK(-5));
-                txt_center(a, g, F_SEMI12, 160, 41, artist, 236, p->blue, 0);
+                /* a line under the count and the time: a long title ran into them */
+                txt_center(a, g, F_POSTER18, 160, 29, up, 236, p->ink, T_TRACK(-5));
+                txt_center(a, g, F_SEMI12, 160, 45, artist, 236, p->blue, 0);
             }
         }
-        draw_status(a, g, 316, 12);
-        txt(a, g, F_MONO10, 4, 12, pos, p->sub, 0);
         if (live) txt(a, g, F_MONO10, 4, 233, live, p->red, 0);
     }
 }
@@ -1573,8 +1727,6 @@ static void draw_library(app *a, gfx *g)
     commas(artists, sizeof artists, lib_n_artists(a->L));
     commas(genres, sizeof genres, a->cr[CK_GENRE].n);
     commas(osts, sizeof osts, a->cr[CK_OST].n);
-    char games[32];
-    snprintf(games, sizeof games, "%s albums", osts);
     draw_header(a, g, "Library", NULL);
     list_state *l = &a->ls[V_LIBRARY];
     l->n = N_LIB;
@@ -1583,7 +1735,7 @@ static void draw_library(app *a, gfx *g)
         { SEC_SONGS, -40, 35, 120, 211, 2, "Songs", songs },
         { SEC_ARTISTS, 125, 35, 350, 112, 2, "Artists", artists },
         { SEC_GENRES, 125, 117, 236, 164, 0, "Genres", genres },
-        { SEC_OSTS, 241, 117, 350, 164, 0, "Soundtracks", games },
+        { SEC_OSTS, 241, 117, 350, 164, 0, "Soundtracks", osts },
         { SEC_HISTORY, 125, 169, 236, 211, 0, "History", "newest first" },
         { SEC_GAMES, 241, 169, 350, 211, 0, "Games", "2 games" },
     };
@@ -1610,6 +1762,11 @@ static void draw_artists(app *a, gfx *g)
 {
     const palette *p = P(a);
     list_state *l = &a->ls[V_ARTISTS];
+    if (a->skin == SK_DIO) {                       /* Diorama: an address book (th_dio_lists.h) */
+        dio_book(a, g, 0);
+        draw_nowbar(a, g);
+        return;
+    }
     l->n = (int)lib_n_artists(a->L);
     char cnt[24];
     commas(cnt, sizeof cnt, (uint32_t)l->n);
@@ -1621,7 +1778,7 @@ static void draw_artists(app *a, gfx *g)
         int y = LIST_Y + (int)lrintf((i - l->top) * ROW_H);
         if (y + ROW_H < LIST_Y || y > BAR_Y) continue;
         uint32_t fi, c;
-        lib_artist(a->L, (uint32_t)i, &fi, &c);
+        lib_artist(a->L, artist_at(a, i), &fi, &c);
         const lib_track *t = lib_get(a->L, fi);
         int foc = i == l->sel;
         row_ink k = SK(a)->row(a, g, y, ROW_H, foc ? ROW_FOCUS : 0);
@@ -1629,7 +1786,7 @@ static void draw_artists(app *a, gfx *g)
         char cs[16];
         snprintf(cs, sizeof cs, "%u", (unsigned)c);
         int cw = text_w(F(a, F_MONO10), cs, 0);
-        if (t) SK(a)->label(a, g, 12 + ROW_H + 6, y + 20, t->artist, k.fg, 0, LCD_W - ROW_H - 46 - cw);
+        if (t) SK(a)->label(a, g, 12 + ROW_H + 6, y + 20, artist_name(t->artist), k.fg, 0, LCD_W - ROW_H - 46 - cw);
         txt_right(a, g, F_MONO10, LCD_W - 12, y + 20, cs, k.on ? k.note : p->sub);
     }
     g_noclip(g);
@@ -1655,6 +1812,12 @@ static void draw_tracks(app *a, gfx *g)
 {
     const palette *p = P(a);
     list_state *l = &a->ls[V_TRACKS];
+    if (a->skin == SK_DIO && (a->tracks_kind == TK_HISTORY || a->tracks_kind == TK_SONGS)) {
+        if (a->tracks_kind == TK_HISTORY) dio_history(a, g);   /* by day; Songs, the address book */
+        else dio_book(a, g, 1);                                 /* (th_dio_lists.h) */
+        draw_nowbar(a, g);
+        return;
+    }
     l->n = a->n_tracks + a->n_actions;
     char cnt[24];
     commas(cnt, sizeof cnt, (uint32_t)a->n_tracks);
@@ -1761,7 +1924,7 @@ static void draw_explore(app *a, gfx *g)
 {
     const palette *p = P(a);
     const crates *c = &a->cr[CK_EXPLORE];
-    if (a->skin == 7 && c->n == 2) {
+    if (a->skin == SK_DIO && c->n == 2) {
         list_state *l = &a->ls[V_EXPLORE];
         l->n = 2;
         l->sel = fx_clamp(l->sel, 0, 1);
@@ -1790,17 +1953,24 @@ static void draw_explore(app *a, gfx *g)
     draw_nowbar(a, g);
 }
 
-/* ---- Soundtracks: crate rows under franchise dividers */
-static void draw_osts(app *a, gfx *g)
+/* ---- Soundtracks and Genres: crate rows under section dividers (a series; game music,
+ * chip music...), each with the cover of its first song */
+static void draw_crate_list(app *a, gfx *g, int kind, int view, const char *title, const char *loose,
+                            const char *empty)
 {
+    if (a->skin == SK_DIO) {                       /* Diorama: a crate of records (th_dio_crate.h) */
+        dio_crates(a, g, kind, view, title, loose, empty);
+        draw_nowbar(a, g);
+        return;
+    }
     const palette *p = P(a);
-    const crates *c = &a->cr[CK_OST];
-    list_state *l = &a->ls[V_OST];
+    const crates *c = &a->cr[kind];
+    list_state *l = &a->ls[view];
     l->n = a->n_crate_rows;
     char cnt[24];
     commas(cnt, sizeof cnt, c->n);
-    draw_header(a, g, "Soundtracks", cnt);
-    if (!c->n) txt(a, g, F_BODY10, 8, LIST_Y + 22, "No soundtracks on this card.", p->sub, 0);
+    draw_header(a, g, title, cnt);
+    if (!c->n) txt(a, g, F_BODY10, 8, LIST_Y + 22, empty, p->sub, 0);
     list_follow(l, 6);
     g_clip(g, 0, LIST_Y, LCD_W, BAR_Y);
     int first = (int)floorf(l->top);
@@ -1808,10 +1978,10 @@ static void draw_osts(app *a, gfx *g)
         int y = LIST_Y + (int)lrintf((r - l->top) * ROW_H);
         if (y + ROW_H < LIST_Y || y > BAR_Y) continue;
         int ci = a->crate_rows[r];
-        if (ci < 0) {                               /* franchise divider */
+        if (ci < 0) {                               /* section divider */
             const crate *k = &c->tab[-1 - ci];
             const char *sec = crate_str(c, k->section);
-            txt_fit(a, g, F_SEMI11, 8, y + 24, sec[0] ? sec : "More soundtracks", LCD_W - 16, p->blue, 0);
+            txt_fit(a, g, F_SEMI11, 8, y + 24, sec[0] ? sec : loose, LCD_W - 16, p->blue, 0);
             g_fill(g, 0, y + ROW_H - 2, LCD_W, 2, p->ink);
             continue;
         }
@@ -1832,23 +2002,14 @@ static void draw_osts(app *a, gfx *g)
     draw_nowbar(a, g);
 }
 
+static void draw_osts(app *a, gfx *g)
+{
+    draw_crate_list(a, g, CK_OST, V_OST, "Soundtracks", "More soundtracks", "No soundtracks on this card.");
+}
+
 static void draw_genres(app *a, gfx *g)
 {
-    const crates *c = &a->cr[CK_GENRE];
-    static const char *names[64], *counts[64];
-    static char cbuf[64][16];
-    int n = (int)(c->n < 64 ? c->n : 64);
-    for (int i = 0; i < n; i++) {
-        names[i] = crate_str(c, c->tab[i].name);
-        commas(cbuf[i], sizeof cbuf[i], c->tab[i].count);
-        counts[i] = cbuf[i];
-    }
-    char cnt[16];
-    snprintf(cnt, sizeof cnt, "%d", n);
-    draw_header(a, g, "Genres", cnt);
-    if (!n) txt(a, g, F_BODY10, 8, LIST_Y + 22, "No genres on this card.", P(a)->sub, 0);
-    draw_crate_rows(a, g, &a->ls[V_GENRES], names, counts, n);
-    draw_nowbar(a, g);
+    draw_crate_list(a, g, CK_GENRE, V_GENRES, "Genres", "More", "No genres on this card.");
 }
 
 /* ---- Saved queues: /.coda/saved.bin, the queues kept for later (Queue > Save queue).
@@ -2003,35 +2164,41 @@ static void draw_queue(app *a, gfx *g)
 {
     const palette *p = P(a);
     list_state *l = &a->ls[V_QUEUE];
-    l->n = a->qn + 2;                    /* under the songs: Save queue | Saved queues, one row */
+    l->n = a->qn + 3;                    /* over the songs Shuffle, under them Save | Saved */
     l->sel = fx_clamp(l->sel, 0, l->n - 1);
     char cnt[24];
     snprintf(cnt, sizeof cnt, a->qn ? "%d of %d" : "empty", a->qpos + 1, a->qn);
     draw_header(a, g, "Queue", cnt);
     if (!a->qn) {
-        txt(a, g, F_BODY10, 8, LIST_Y + ROW_H + 22, "Nothing queued. Play something and autoplay", p->sub, 0);
-        txt(a, g, F_BODY10, 8, LIST_Y + ROW_H + 36, "keeps it going.", p->sub, 0);
+        txt(a, g, F_BODY10, 8, LIST_Y + 2 * ROW_H + 22, "Nothing queued. Play something and autoplay", p->sub, 0);
+        txt(a, g, F_BODY10, 8, LIST_Y + 2 * ROW_H + 36, "keeps it going.", p->sub, 0);
     }
-    list_state v = { a->qn + 1, l->sel < a->qn ? l->sel : a->qn, l->top };
+    /* rows: the controls, the songs, Save | Saved; sel runs over each button of a row */
+    int vs = l->sel < QROW_SONG ? 0 : l->sel < QROW_SONG + a->qn ? l->sel - QROW_SONG + 1 : a->qn + 1;
+    list_state v = { a->qn + 2, vs, l->top };
     list_follow(&v, 6);
     l->top = v.top;
     g_clip(g, 0, LIST_Y, LCD_W, BAR_Y);
     int first = (int)floorf(l->top);
-    for (int i = first; i < first + 8 && i < v.n; i++) {
-        int y = LIST_Y + (int)lrintf((i - l->top) * ROW_H);
+    for (int r = first; r < first + 8 && r < v.n; r++) {
+        int y = LIST_Y + (int)lrintf((r - l->top) * ROW_H);
         if (y + ROW_H < LIST_Y || y > BAR_Y) continue;
-        if (i == a->qn) {
-            static const char *const lb[2] = { "Save queue", "Saved queues" };
-            static const int sy[2] = { SYM_QUEUE, SYM_LIBRARY };
-            int w = (LCD_W - 12) / 2;
-            for (int k = 0; k < 2; k++)
-                SK(a)->button(a, g, 4 + k * w, y + 3, w - 6, ROW_H - 5, sy[k], lb[k], l->sel == a->qn + k, k);
+        if (r == 0) {
+            SK(a)->button(a, g, 4, y + 3, LCD_W - 14, ROW_H - 5, SYM_SHUFFLE, "Shuffle", l->sel == 0, 0);
             continue;
         }
-        int live = i == a->qpos && a->cur_valid;
-        const char *note = live ? (a->ps.playing ? "playing" : "paused") :
+        if (r == a->qn + 1) {
+            const char *lb[2] = { "Save queue", "Saved queues" };
+            int sy[2] = { SYM_QUEUE, SYM_LIBRARY }, s0 = QROW_SONG + a->qn;
+            int w = (LCD_W - 12) / 2;
+            for (int k = 0; k < 2; k++)
+                SK(a)->button(a, g, 4 + k * w, y + 3, w - 6, ROW_H - 5, sy[k], lb[k], l->sel == s0 + k, k);
+            continue;
+        }
+        int i = r - 1, live = i == a->qpos && a->cur_valid;
+        const char *note = live ? (a->repeat1 ? "on repeat" : a->ps.playing ? "playing" : "paused") :
                            a->qsrc[i] == QS_AUTO ? "autoplay" : NULL;
-        track_row(a, g, y, a->q[i], i == l->sel, live, i < a->qpos, note,
+        track_row(a, g, y, a->q[i], QROW_SONG + i == l->sel, live, i < a->qpos, note,
                   live ? p->red : p->blue, i + 1);
     }
     g_noclip(g);
@@ -2209,17 +2376,9 @@ static const theme_opt THEMES[] = {
     { 0, 0, "Sakurai", "Paper, ink and Klein blue: tilted panels sized by use, a cursor that slides." },
     { 0, 1, "Sakurai night", "The same, printed in negative." },
     { 0, -1, "Sakurai auto", "Day while the sun is up, night from dusk to dawn." },
-    { 1, -1, "Room", "Your room, Bubloo on the shelf. Daylight by day, lamp-lit after dark." },
-    { 1, 0, "Room day", "Your room, always by day." },
-    { 1, 1, "Room night", "Your room, always after dark: the lamp and the light bar on." },
-    { 2, 0, "Jukebox", "A heavy wooden frame, songs on parchment slots, a sign hung from the wall." },
-    { 3, 0, "Toybox", "Giant toy buttons on a drifting checkerboard; bubbles rise with the music." },
-    { 4, 0, "Deck", "A silver and walnut hi-fi: amber display, spectrum, the sections as a playlist." },
-    { 5, 0, "Crate", "Your covers as pixel art on walnut; the one you're on pulls into focus." },
-    { 6, 0, "Receiver", "An amber dot-matrix behind glass; the wheel tunes a dial. VU meters." },
-    { 7, -1, "Diorama", "Your desk up close, Bubloo living on it. Sun by day, the lamp at night." },
-    { 7, 0, "Diorama day", "Your desk, always by day." },
-    { 7, 1, "Diorama night", "Your desk, always after dark." },
+    { SK_DIO, -1, "Diorama", "Your desk up close, Bubloo living on it. Sun by day, the lamp at night." },
+    { SK_DIO, 0, "Diorama day", "Your desk, always by day." },
+    { SK_DIO, 1, "Diorama night", "Your desk, always after dark." },
 };
 #define N_THEMES ((int)(sizeof THEMES / sizeof THEMES[0]))
 
@@ -2238,7 +2397,7 @@ static int settings_grouped(void) { return (plat_features() & PF_DEVICE) != 0; }
 static int sr_group(int r)
 {
     switch (r) {
-    case SR_SLEEP: case SR_POWEROFF: return G_SLEEP;
+    case SR_SLEEP: case SR_POWEROFF: case SR_PTEST: return G_SLEEP;
     case SR_VOLMAX: case SR_BASS: case SR_TREBLE: case SR_UNPLUG: return G_SOUND;
     case SR_SCREEN: case SR_BRIGHT: return G_SCREEN;
     case SR_THEME: return G_THEME;
@@ -2262,6 +2421,7 @@ static void settings_rows(app *a)
         if (sr_dev(r) >= 0 && !(f & PF_DEVICE)) continue;
         if (r == SR_KEEP && !(f & PF_EXIT)) continue;
         if (r == SR_BT && !(f & PF_BLUETOOTH)) continue;
+        if (r == SR_PTEST && plat_power_test(0, NULL, 0) < 0) continue;
         if (grouped && (r == SR_THEME || sr_group(r) != a->set_group)) continue;
         a->set_row[a->n_set++] = r;
     }
@@ -2282,7 +2442,6 @@ static void setting_value(app *a, int r, char *o, size_t n)
         }
         return;
     }
-    int ch, cm;
     switch (r) {
     case SR_THEME: snprintf(o, n, "%s", a->night_mode < 0 ? "auto (dusk to dawn)" : a->night_mode ? "night" : "day"); break;
     case SR_LAYOUT: snprintf(o, n, "%s", a->layout_b ? "B: dial" : "A: full wheel"); break;
@@ -2291,7 +2450,8 @@ static void setting_value(app *a, int r, char *o, size_t n)
     case SR_VIZ: snprintf(o, n, "%s", a->viz_on ? "on" : "off"); break;
     case SR_AUTOPLAY: snprintf(o, n, "%s", a->autoplay_on ? "on" : "off"); break;
     case SR_KEEP: snprintf(o, n, "%s", a->keep_playing ? "after exit" : "only in Coda"); break;
-    case SR_CLOCK: plat_clock(&ch, &cm); snprintf(o, n, "%02d:%02d", ch, cm); break;
+    case SR_CLOCK: clock_text(o, (size_t)n); break;
+    case SR_PTEST: plat_power_test(0, o, n); break;
     case SR_BT: {
         const plat_bt *b = &a->bt;
         if (b->radio == BTR_STARTING) snprintf(o, n, "starting");
@@ -2327,6 +2487,7 @@ static const char *setting_help(int r)
     case SR_BT: return "Wireless headphones: switch the radio on, find them, connect.";
     case SR_UNPLUG: return "When the headphones come out: keep playing, pause, or pause and play again when they're back.";
     case SR_CLOCK: return "Sets the time and date, for the clock, the auto theme and your listening history.";
+    case SR_PTEST: return "With music on your earbuds: tries a few battery savings, about 10 min, screen off. Play again stops it.";
     default: return "";
     }
 }
@@ -2498,6 +2659,14 @@ static void settings_select(app *a)
     case SR_KEEP: a->keep_playing = !a->keep_playing; break;
     case SR_CLOCK: clock_open(a); return;
     case SR_BT: push(a, V_BT); return;
+    case SR_PTEST: {
+        char why[48];
+        if (plat_power_test(0, NULL, 0) == 1) { plat_power_test(2, NULL, 0); say(a, "Stopping the power test"); return; }
+        if (!plat_power_test(1, why, sizeof why)) { say(a, why); return; }
+        say(a, "Power test on: put the player away");
+        plat_screen_off();
+        return;
+    }
     default: return;
     }
     coda_settings_save(a);
@@ -2560,7 +2729,8 @@ static void draw_clock(app *a, gfx *g)
     const palette *p = P(a);
     draw_header(a, g, "Clock", NULL);
     char f[5][8];
-    snprintf(f[0], 8, "%02d", a->ck[0]); snprintf(f[1], 8, "%02d", a->ck[1]);
+    { int h12; const char *ap; hour12(a->ck[0], &h12, &ap); snprintf(f[0], 8, "%d%s", h12, ap); }
+    snprintf(f[1], 8, "%02d", a->ck[1]);
     snprintf(f[2], 8, "%02d", a->ck[2]); snprintf(f[3], 8, "%02d", a->ck[3]);
     snprintf(f[4], 8, "%04d", a->ck[4]);
     /* time big, date under it, the field being set printed in ink on paper */
@@ -2845,16 +3015,18 @@ static void rack_select(app *a, int k)
 }
 
 /* ---- action sheet: a slab of ink rising from the bottom; focus prints paper */
-#define SHEET_MAX 5
+#define SHEET_MAX 6
 #define NEW_QUEUE "New queue here"
 #define SAVE_QUEUE "Save queue"
+#define REPEAT_ON "Repeat song"
+#define REPEAT_OFF "Stop repeating"
 static int sheet_items(app *a, const char *items[SHEET_MAX])
 {
     int liked = brain_is_liked(a->sheet_idx);
     if (a->sheet == SH_QROW) {
         int pos = a->sheet_qpos, n = 0, now = pos == a->qpos && a->cur_valid;
         items[n++] = liked ? "Unlike" : "Like";
-        items[n++] = now ? "Dislike, skip it" : pos > a->qpos ? "Dislike, take it out" : "Dislike";
+        items[n++] = "Dislike";             /* it skips or takes it out; the notice says which */
         if (!now) items[n++] = pos > a->qpos ? "Take it out" : "Play it again";
         else items[n++] = NEW_QUEUE;
         items[n++] = "Go to artist";
@@ -2863,11 +3035,12 @@ static int sheet_items(app *a, const char *items[SHEET_MAX])
     }
     if (a->sheet == SH_NOW) {
         items[0] = liked ? "Unlike" : "Like";
-        items[1] = "Dislike, skip it";
-        items[2] = NEW_QUEUE;
-        items[3] = "Go to artist";
-        items[4] = "Queue";
-        return 5;
+        items[1] = "Dislike";
+        items[2] = a->repeat1 && a->repeat_idx == a->sheet_idx ? REPEAT_OFF : REPEAT_ON;
+        items[3] = NEW_QUEUE;
+        items[4] = "Go to artist";
+        items[5] = "Queue";
+        return 6;
     } else {
         items[0] = "Play next";
         items[1] = "Add to queue";
@@ -2883,6 +3056,7 @@ static int sheet_sym(const char *item)
            !strcmp(item, "Add to queue") || !strcmp(item, "Queue") || !strcmp(item, "Take it out") ||
            !strcmp(item, SAVE_QUEUE) ? SYM_QUEUE :
            !strcmp(item, NEW_QUEUE) ? SYM_STATION :
+           !strcmp(item, REPEAT_ON) || !strcmp(item, REPEAT_OFF) ? SYM_REPEAT :
            !strncmp(item, "Dislike", 7) ? SYM_DISLIKE : !strcmp(item, "Go to artist") ? SYM_ARTISTS : SYM_LIKED;
 }
 
@@ -2957,7 +3131,7 @@ void app_draw(app *a, gfx *g)
     if (SK(a)->pal) a->th.p = SK(a)->pal(a);
     g_noclip(g);
     if (a->view == V_GAME) { game_draw(a, g); return; }   /* a game draws the whole screen */
-    if (a->skin == 7) dio_pre(g);                    /* Diorama: the camera keeps the page it leaves */
+    if (a->skin == SK_DIO) dio_pre(g);                    /* Diorama: the camera keeps the page it leaves */
     SK(a)->page(a, g);
     switch (a->view) {
     case V_MENU: draw_menu(a, g); break;
@@ -2979,7 +3153,7 @@ void app_draw(app *a, gfx *g)
     case V_SAVED: draw_saved(a, g); break;
     default: break;
     }
-    if (a->skin == 7) dio_post(a, g);               /* ... and moves in or out over the new one */
+    if (a->skin == SK_DIO) dio_post(a, g);               /* ... and moves in or out over the new one */
     if (a->sheet != SH_NONE) draw_sheet(a, g);
 }
 
@@ -3015,11 +3189,11 @@ static void go_artist(app *a, uint32_t idx)
     uint32_t ar = lib_artist_of(a->L, idx), fi, c;
     lib_artist(a->L, ar, &fi, &c);
     const lib_track *t = lib_get(a->L, fi);
-    set_tracks(a, TK_ARTIST, t ? t->artist : "Artist");
+    set_tracks(a, TK_ARTIST, t ? artist_name(t->artist) : "Artist");
     a->n_tracks = 0;
     for (uint32_t i = 0; i < c && a->n_tracks < TRACKS_MAX; i++) a->tracks[a->n_tracks++] = fi + i;
     push(a, V_TRACKS);
-    a->ls[V_ARTISTS].sel = (int)ar;
+    a->ls[V_ARTISTS].sel = artist_row(a, ar);
     if (idx >= fi && idx < fi + c) a->ls[V_TRACKS].sel = (int)(idx - fi) + a->n_actions;
 }
 
@@ -3111,26 +3285,26 @@ static void sheet_select(app *a)
 {
     uint32_t idx = a->sheet_idx;
     int kind = a->sheet, s = a->sheet_sel;
-    if (kind == SH_QROW) {
+    if (kind == SH_QROW || kind == SH_NOW) {
         const char *items[SHEET_MAX];
         int n = sheet_items(a, items);
         a->sheet = SH_NONE;
-        if (s >= 0 && s < n) qrow_select(a, items[s]);
+        if (s < 0 || s >= n) return;
+        if (kind == SH_QROW) qrow_select(a, items[s]);
+        else if (!strcmp(items[s], "Like") || !strcmp(items[s], "Unlike")) toggle_like(a, idx);
+        else if (!strcmp(items[s], "Dislike")) dislike_current(a, idx);  /* = web dislike(): the verdict, then Next */
+        else if (!strcmp(items[s], REPEAT_ON)) q_repeat(a, 1);
+        else if (!strcmp(items[s], REPEAT_OFF)) q_repeat(a, 0);
+        else if (!strcmp(items[s], NEW_QUEUE)) new_queue_here(a);
+        else if (!strcmp(items[s], "Go to artist")) go_artist(a, idx);
+        else push(a, V_QUEUE);
         return;
     }
     a->sheet = SH_NONE;
-    if (kind == SH_NOW) {
-        if (s == 0) toggle_like(a, idx);
-        else if (s == 1) dislike_current(a, idx);  /* = web dislike(): the verdict, then Next */
-        else if (s == 2) new_queue_here(a);
-        else if (s == 3) go_artist(a, idx);
-        else push(a, V_QUEUE);
-    } else {
-        if (s == 0) { q_add(a, idx, 1, QS_USER); say(a, "Plays next"); }
-        else if (s == 1) { q_add(a, idx, 0, QS_USER); say(a, "Added to the queue"); }
-        else if (s == 2) toggle_like(a, idx);
-        else go_artist(a, idx);
-    }
+    if (s == 0) { q_add(a, idx, 1, QS_USER); say(a, "Plays next"); }
+    else if (s == 1) { q_add(a, idx, 0, QS_USER); say(a, "Added to the queue"); }
+    else if (s == 2) toggle_like(a, idx);
+    else go_artist(a, idx);
 }
 
 static void menu_select(app *a)
@@ -3225,8 +3399,9 @@ static void crates_select(app *a)
         load_crate(a, CK_OST, ci, TRACKS_MAX);
         push(a, V_TRACKS);
     } else if (a->view == V_GENRES) {
-        uint32_t gi = (uint32_t)a->ls[V_GENRES].sel;
-        if (gi >= a->cr[CK_GENRE].n) return;
+        int r = a->ls[V_GENRES].sel;
+        if (r < 0 || r >= a->n_crate_rows || a->crate_rows[r] < 0) return;
+        uint32_t gi = (uint32_t)a->crate_rows[r];
         set_tracks(a, TK_GENRE, crate_str(&a->cr[CK_GENRE], a->cr[CK_GENRE].tab[gi].name));
         load_crate(a, CK_GENRE, gi, TRACKS_MAX);
         push(a, V_TRACKS);
@@ -3311,7 +3486,7 @@ static uint32_t focused_track(app *a)
     list_state *l = &a->ls[a->view];
     if (a->view == V_TRACKS && l->sel >= a->n_actions && l->sel - a->n_actions < a->n_tracks)
         return track_at(a, l->sel - a->n_actions);
-    if (a->view == V_QUEUE && l->sel < a->qn) return a->q[l->sel];
+    if (a->view == V_QUEUE && l->sel >= QROW_SONG && l->sel < QROW_SONG + a->qn) return a->q[l->sel - QROW_SONG];
     if (a->view == V_SEARCH && a->s_results && l->sel >= a->n_hit_artists &&
         l->sel - a->n_hit_artists < a->n_hits)
         return a->hits[l->sel - a->n_hit_artists].idx;
@@ -3380,7 +3555,7 @@ void app_event(app *a, ui_ev e)
     a->poke_ms = a->now_ms;
     app_event_in(a, e);
     if (a->view != v0 || a->set_group != g0) {          /* a new page: everything settles in */
-        if (a->skin == 7 && a->view != v0) dio_nav(a, v0, a->view);
+        if (a->skin == SK_DIO && a->view != v0) dio_nav(a, v0, a->view);
         a->ui_view = a->view;
         a->ui_prev = -1;
         a->ui_t0 = a->now_ms;
@@ -3430,7 +3605,7 @@ static void app_event_in(app *a, ui_ev e)
     if (e.k == K_MENU) {
         if (a->view == V_NOW && a->cur_valid) { open_sheet(a, SH_NOW, a->cur); return; }
         if (a->view == V_QUEUE && a->qn) {         /* the song under the cursor, played or to come */
-            int r = a->ls[V_QUEUE].sel;
+            int r = a->ls[V_QUEUE].sel - QROW_SONG;
             if (r >= 0 && r < a->qn) { open_sheet(a, SH_QROW, a->q[r]); a->sheet_qpos = r; return; }
         }
         if (a->peeking) peek_stop(a);
@@ -3487,7 +3662,13 @@ static void app_event_in(app *a, ui_ev e)
         break;
     case V_WHEEL:
         if (e.k == K_SCROLL && a->n_pool) {
-            int to = fx_clamp(a->target + e.d, 0, a->n_pool - 1);
+            /* a quick turn goes further: past ~25 detents a second, two songs a detent, past
+             * ~45, four (the user, 2026-10-25: scrolling the Wheel was slow) */
+            uint32_t t = plat_ms();
+            a->spin_rate = a->spin_rate * expf(-(float)(t - a->spin_t) / 160.0f) + 1;
+            a->spin_t = t;
+            int step = a->spin_rate > 7.0f ? 4 : a->spin_rate > 4.0f ? 2 : 1;
+            int to = fx_clamp(a->target + e.d * step, 0, a->n_pool - 1);
             if (to == a->target) break;                /* the start (newest) or the end */
             a->target = to;
             a->spun = 1;
@@ -3511,9 +3692,7 @@ static void app_event_in(app *a, ui_ev e)
         else if (e.k == K_PLAY_LONG && a->cur_valid) toggle_like(a, a->cur);
         break;
     case V_LIBRARY:
-        if (e.k == K_SCROLL && a->skin == 7)           /* Diorama: round the case's parts */
-            a->ls[V_LIBRARY].sel = ring_step(DIO_LIB_ORDER, N_LIB, fx_clamp(a->ls[V_LIBRARY].sel, 0, N_LIB - 1), e.d);
-        else if (e.k == K_SCROLL) ring_scroll(&a->ls[V_LIBRARY], e.d);
+        if (e.k == K_SCROLL) ring_scroll(&a->ls[V_LIBRARY], e.d);
         else if (e.k == K_PLAY) library_select(a);
         break;
     case V_GAMES:
@@ -3524,9 +3703,9 @@ static void app_event_in(app *a, ui_ev e)
         if (e.k == K_SCROLL) list_scroll(&a->ls[V_ARTISTS], e.d);
         else if (e.k == K_PLAY) {
             uint32_t fi, c;
-            lib_artist(a->L, (uint32_t)a->ls[V_ARTISTS].sel, &fi, &c);
+            lib_artist(a->L, artist_at(a, a->ls[V_ARTISTS].sel), &fi, &c);
             const lib_track *t = lib_get(a->L, fi);
-            set_tracks(a, TK_ARTIST, t ? t->artist : "Artist");
+            set_tracks(a, TK_ARTIST, t ? artist_name(t->artist) : "Artist");
             a->n_tracks = 0;
             for (uint32_t i = 0; i < c && a->n_tracks < TRACKS_MAX; i++) a->tracks[a->n_tracks++] = fi + i;
             push(a, V_TRACKS);
@@ -3535,19 +3714,20 @@ static void app_event_in(app *a, ui_ev e)
     case V_TRACKS: case V_QUEUE:
         if (e.k == K_SCROLL) list_scroll(&a->ls[a->view], e.d);
         else if (e.k == K_PLAY) {
-            int s = a->ls[V_QUEUE].sel;
+            int s = a->ls[V_QUEUE].sel - QROW_SONG;
             if (a->view == V_TRACKS) tracks_select(a);
+            else if (s == -1) q_shuffle(a);
             else if (s < a->qn) q_jump(a, s);
             else if (s == a->qn) save_queue(a);
             else push(a, V_SAVED);
         } else if (e.k == K_PLAY_LONG) {
-            int s = a->ls[V_QUEUE].sel;
-            if (a->view == V_QUEUE && s >= a->qn) break;
+            int s = a->ls[V_QUEUE].sel - QROW_SONG;
+            if (a->view == V_QUEUE && (s < 0 || s >= a->qn)) break;
             if (a->view == V_QUEUE && s != a->qpos) { q_remove(a, s); q_topup(a); }
             else open_sheet(a, SH_TRACK, focused_track(a));
         }
         break;
-    case V_EXPLORE: case V_GENRES:
+    case V_EXPLORE:
         if (e.k == K_SCROLL) list_scroll(&a->ls[a->view], e.d);
         else if (e.k == K_PLAY) crates_select(a);
         break;
@@ -3556,9 +3736,9 @@ static void app_event_in(app *a, ui_ev e)
         else if (e.k == K_PLAY) saved_open(a, a->ls[V_SAVED].sel);
         else if (e.k == K_PLAY_LONG) saved_forget(a, a->ls[V_SAVED].sel);
         break;
-    case V_OST:
+    case V_OST: case V_GENRES:
         if (e.k == K_SCROLL) {
-            list_state *l = &a->ls[V_OST];
+            list_state *l = &a->ls[a->view];
             int d = e.d > 0 ? 1 : -1, steps = abs(e.d);
             for (int k = 0; k < steps; k++) {
                 int s = l->sel + d;
@@ -3597,7 +3777,7 @@ static void app_event_in(app *a, ui_ev e)
         break;
     case V_SETTINGS:
         if (e.k == K_SCROLL) {
-            if (a->set_group < 0 && settings_grouped() && a->skin == 7)   /* Diorama: round the H2's board */
+            if (a->set_group < 0 && settings_grouped() && a->skin == SK_DIO)   /* Diorama: round the H2's board */
                 a->gl.sel = ring_step(DIO_H2_ORDER, G_COUNT, fx_clamp(a->gl.sel, 0, G_COUNT - 1), e.d);
             else if (a->set_group < 0 && settings_grouped()) { a->gl.n = G_COUNT; list_scroll(&a->gl, e.d); }
             else list_scroll(&a->ls[V_SETTINGS], e.d);
@@ -3635,7 +3815,7 @@ static uint32_t frame_sig(app *a)
     s = mix32(s, (uint32_t)(a->qn << 16 | a->qpos));
     s = mix32(s, a->notice[0] ? a->notice_ms : 0);
     if (a->view != V_WHEEL) s = mix32(s, a->ps.elapsed_ms / 1000);   /* time is on screen */
-    else if (a->skin == 7) s = mix32(s, (uint32_t)plat_clock_sec());  /* the clock's rotor steps */
+    else if (a->skin == SK_DIO) s = mix32(s, (uint32_t)plat_clock_sec());  /* the clock's rotor steps */
     s = mix32(s, (uint32_t)a->why[0]);
     s = mix32(s, a->bt.gen);                                          /* Bluetooth news */
     return s;
@@ -3724,7 +3904,7 @@ int app_tick(app *a, uint32_t now_ms)
 
     if (a->view == V_GAME) return game_tick(a, now_ms);        /* its own frames */
     uint32_t sig = frame_sig(a);
-    if (ui_moving(a)) a->force_full = 1;
+    if (ui_moving(a) || (a->view == V_WHEEL && a->art_pending)) a->force_full = 1;
     if (a->force_full || sig != a->drawn_sig) {
         a->force_full = 0;
         a->drawn_sig = sig;
@@ -3746,7 +3926,7 @@ int app_interval_ms(app *a)
 {
     if (a->charge_mode) return 300;
     if (a->view == V_GAME) return game_interval(a);
-    if (wheel_moving(a)) return 16;
+    if (wheel_moving(a) || (a->view == V_WHEEL && a->art_pending)) return 16;
     if (ui_moving(a)) return 33;                             /* the theme's motion, ~30 fps */
     if (viz_live(a)) return 50;
     if (pet_live(a)) return PET_MS;
@@ -3765,10 +3945,9 @@ void app_say(app *a, const char *msg) { say(a, msg); a->force_full = 1; }
 void app_draw_hub(app *a, gfx *g, int rect[4])
 {
     if (pet_live(a) && !viz_live(a)) {
-        if (a->skin == 7 && a->view == V_MENU) dio_frame(a, g, rect);
-        else if (a->skin == 7 && a->view == V_LIBRARY) dio_pc_frame(a, g, rect);
-        else if (a->skin == 7 && a->view == V_SETTINGS) dio_h2_frame(a, g, rect);
-        else pet_frame(a, g, rect);
+        if (a->view == V_MENU) dio_frame(a, g, rect);
+        else if (a->view == V_LIBRARY) dio_pc_frame(a, g, rect);
+        else dio_h2_frame(a, g, rect);
         return;
     }
     wheel_frame f;
@@ -3915,7 +4094,7 @@ static void coda_settings_load(app *a)
             else if (!strcmp(line, "viz")) a->viz_on = iv != 0;
             else if (!strcmp(line, "keep")) a->keep_playing = iv != 0;
             else if (!strcmp(line, "peek")) a->peek_on = iv != 0;
-            else if (!strcmp(line, "skin")) a->skin = iv >= 0 && iv < N_SKINS ? iv : 0;
+            else if (!strcmp(line, "skin")) a->skin = skin_of_saved(iv);
             else if (!strcmp(line, "autoplay")) a->autoplay_on = iv != 0;
             else if (!strcmp(line, "sun")) {           /* where you are: lat,lon in 1/100 degree */
                 char *c = strchr(v, ',');
@@ -3959,7 +4138,19 @@ app *app_create(const char *pack_dir, const char *plays_path)
     if (brain_open(pack_dir, plays_path) != 0) { plat_log("brain: pack open failed"); return NULL; }
     a->L = lib_open(brain_pack());
     plat_log("coda: %u tracks, autoplay engine v%d", (unsigned)lib_n(a->L), brain_engine());
+    for (uint32_t ar = 0; ar < lib_n_artists(a->L); ar++) {      /* the blank names, sorted first */
+        uint32_t fi, c;
+        lib_artist(a->L, ar, &fi, &c);
+        const lib_track *t = lib_get(a->L, fi);
+        if (!t || !blank_name(t->artist)) break;
+        a->art_skip++;
+        a->song_skip += c;
+    }
+    if (a->art_skip >= lib_n_artists(a->L)) a->art_skip = a->song_skip = 0;
+    plat_repeat_one(0);                  /* Repeat starts off (a saved config.cfg may have kept it) */
     a->tracks = plat_alloc(sizeof(uint32_t) * TRACKS_MAX);
+    a->hist_when = plat_alloc(sizeof(uint32_t) * TRACKS_MAX);
+    a->hist_day = plat_alloc(sizeof(uint16_t) * TRACKS_MAX);
     crates_open(&a->cr[CK_EXPLORE], "explore.bin");
     crates_open(&a->cr[CK_OST], "osts.bin");
     crates_open(&a->cr[CK_GENRE], "genres.bin");

@@ -9,7 +9,7 @@
 
 /* where the clock is on the shelf (its face and hands are drawn round this, in cells) */
 #define DC_CLOCK_X 96.5f
-#define DC_CLOCK_Y 14.5f
+#define DC_CLOCK_Y 15.5f                 /* its rim on the shelf (2026-10-22: it floated a cell up) */
 
 static void dio_shelf_things(void)
 {
@@ -86,21 +86,18 @@ static void dio_shelf_things(void)
     ddisc(DC_CLOCK_X, DC_CLOCK_Y, 7.8f, H(0xb9b8b2), DO_WHEEL);
     ddisc(DC_CLOCK_X, DC_CLOCK_Y, 7.1f, DC_WHITE2, DO_WHEEL);
     ddisc(DC_CLOCK_X, DC_CLOCK_Y, 6.5f, DC_WHITE, DO_WHEEL);
-    /* the plush in the green cap */
-    static const char *const LU[19] = {
-        "....gggggggg....", "..gggggggggggg..", ".ggggggWWWgggggg", ".gggggWWLWWggggg", "ggggggWLWWggggGg",
-        "gggggggWWWgggGGg", "GGGGGGGGGGGGGGG.", "..ssssssssssss..", ".sssSesssSessss.", ".ssssssssssssss.",
-        "..ssnnnnnnnss...", "...SsnnnnsS.....", "..GbbbBBBbbbG...", ".GGbbyBbbybbGG..", ".WWbbbbbbbbbWW..",
-        ".WWbbbbbbbbbWW..", "..bbbbbbbbbbb...", "..bbbb...bbbb...", ".oooo.....oooo.." };
-    const px16 luc[11] = { H(0x3f9a45), H(0x2e7a36), H(0xf3f2ee), H(0x2e7a36), H(0xf2c9a0), H(0xd9a882),
-                           H(0x2a3a7a), H(0x5a3a28), H(0x2d4f9e), H(0x4a6fc2), H(0xe8c84a) };
-    const px16 luc2[12] = { luc[0], luc[1], luc[2], luc[3], luc[4], luc[5], luc[6], luc[7], luc[8], luc[9], luc[10],
-                            H(0x6b4a32) };
+    drect(93, 23, 100, 24, H(0x9d9c96), DO_WHEEL);           /* its foot on the shelf */
+    /* the plush in the green cap: Luigi with his L on the cap, a small moustache, big eyes
+     * (the user, 2026-10-22: the old one was goofy, a baby face was terrifying; this one) */
+    static const char *const LU[19] = { "....gggggggg....", "..ggggWWWWgggg..", ".gggggWLWWgggggg", ".gggggWLWWgggggg", "ggggggWLLWggggGg", "ggggggWWWWggggGg", "GGGGGGGGGGGGGGGG", "..hsssssssssh...", "..sseWsssseWss..", "..sseesssseess..", "...sssNnnNsss...", "....snnnnnns....", "....SsssssS.....", "..GbbbBBBbbbG...", ".GGbbyBbbybbGG..", ".WWbbbbbbbbbWW..", ".WWbbbbbbbbbWW..", "..bbbb...bbbb...", ".oooo.....oooo.." };
+    const px16 luc2[14] = { H(0x3f9a45), H(0x2e7a36), H(0xf3f2ee), H(0x2e7a36), H(0xf6d2ae), H(0xe2b48e),
+                            H(0x2a3a7a), H(0xeab894), H(0x5a3a28), H(0x5a3a28), H(0x2d4f9e), H(0x4a6fc2),
+                            H(0xe8c84a), H(0x6b4a32) };
     /* the second piranha plant peeks over his cap */
     static const char *const PIR2[6] = { "...rRRRr...", ".rRWRRRRWr.", "rRRRRRWRRRr", "LLLLLLLLLLL", "kkTkkTkkTkk", "LLLLLLLLLLL" };
     if (!dio_plain) {
         dmap(109, 0, PIR2, 6, "RrWLkT", pirc, DO_NONE);
-        dmap(104, 5, LU, 19, "gGWLsSenbByo", luc2, DO_NONE);
+        dmap(104, 5, LU, 19, "gGWLsSeNnhbByo", luc2, DO_NONE);
     }
 
     /* the pothos's pot at the end (its leaves move: dio_plants) */
@@ -135,11 +132,13 @@ static void dio_shelf_board(void)
 /* the Fractal Terra, seen from its right: in cells x0..x0+25, y0..y0+34 */
 static void dio_terra(int x0, int y0)
 {
-    /* the top: two brushed panels, a seam between them */
-    for (int y = 0; y < 4; y++)
-        for (int x = 3 - y; x < 25 - y; x++)
-            dp(x0 + x, y0 + y, x == 3 - y ? H(0x9b958d) : (x + y) % 9 == 4 ? H(0x8a857e) : H(0xa7a29a), DO_LIBRARY);
-    dline(x0 + 12, y0, x0 + 9, y0 + 3, H(0x6f6a64), DO_LIBRARY);
+    /* the top, seen a little from above: a flat band of its two brushed panels, the seam between
+     * them, square to the front and the side (2026-10-22: it leaned one way while they didn't) */
+    for (int y = 1; y < 4; y++)
+        for (int x = 0; x < 25; x++)
+            dp(x0 + x, y0 + y, x < 6 ? H(0x9b958d) : (x + y) % 9 == 4 ? H(0x8a857e) : H(0xa7a29a), DO_LIBRARY);
+    drect(x0, y0 + 1, x0 + 25, y0 + 2, H(0xb9b4ac), DO_LIBRARY);   /* its back edge, lit */
+    drect(x0 + 15, y0 + 1, x0 + 16, y0 + 4, H(0x6f6a64), DO_LIBRARY);
     /* the front, in the shade: the lattice, its blue light */
     for (int y = 3; y < 29; y++)
         for (int x = 0; x < 6; x++) {

@@ -1,12 +1,10 @@
 /* Diorama, up close (part of app.c, after th_dio.h). Picking a thing on the desk moves the
  * camera in on it, and its page is that thing close up, under the desk's light. The case
- * opens on its parts and the Library's five sections are the parts -- the listener's own
- * (2026-10, a Fractal Terra, drawn from their photos: opened out like a book, the RTX 5080
- * Founders Edition one side of the spine, the Corsair SF850 and the Noctua cooler the other,
- * the board's drives and chipset on the spine): the Samsung 990 EVO holds the Songs, the
- * Ryzen 7 9800X3D under its Noctua the Artists, the B850I's chipset the Genres, the RTX 5080 the
- * Soundtracks, the Vengeance sticks the History, the WD_BLACK SN750 (the gaming drive) the
- * Games -- and picking one moves in again. Search
+ * opens on its parts and the Library's six sections live in them -- the listener's own
+ * (a Fractal Terra, drawn from their photo looking down into it with the lid off): the Samsung
+ * 990 EVO holds the Songs, the Noctua on the 9800X3D the Artists, the Corsair SF850 the Genres,
+ * the RTX 5080 the Soundtracks, the riser's folded ribbon the History, the WD_BLACK SN750 (the
+ * gaming drive) the Games -- and picking one moves in again. Search
  * types on the keyboard's own keycaps, Explore's shelves are posters pinned to the wall,
  * the lists sit on what they're inside (the case's aluminium, the felt mat, the wall), and
  * the picked row wears the parchment tag the things on the desk wear. Back moves the camera
@@ -21,19 +19,7 @@
 static struct { int kind, snap; uint32_t t0; float r[4]; } dz;      /* kind: 1 in, -1 out */
 static px16 dz_old[LCD_W * LCD_H], dz_new[LCD_W * LCD_H];
 
-enum { PT_SONGS = 20, PT_ARTISTS, PT_GENRES, PT_OSTS, PT_HISTORY, PT_GAMES };
-static const int16_t PT_BB[N_LIB][4] = {       /* each part's box in the case, cells */
-    { 76, 9, 85, 31 },                         /* the 990 EVO, on the spine */
-    { 120, 15, 155, 70 },                      /* the Noctua on the 9800X3D */
-    { 75, 57, 86, 71 },                        /* the B850I's chipset */
-    { 5, 16, 73, 59 },                         /* the RTX 5080 */
-    { 120, 6, 155, 14 },                       /* the Vengeance sticks, over the cooler */
-    { 76, 33, 85, 55 },                        /* the SN750 */
-};
-/* the wheel goes round the case clockwise, as it goes round the desk: the 990 EVO at the
- * spine's top, the sticks, the Noctua, in down the spine past the SN750 to the chipset,
- * across to the card, and up again */
-static const uint8_t DIO_LIB_ORDER[N_LIB] = { 0, 4, 1, 5, 2, 3 };
+static void pc_bb(int p, int16_t *b);              /* a part's box in the case, cells (below) */
 
 /* the thing on the desk a page belongs to (the home's items) */
 static int dio_item_of(const app *a, int v)
@@ -86,11 +72,12 @@ static void dz_fit(float *r)
 static void dio_nav(app *a, int from, int to)
 {
     const int16_t *b = NULL;
+    int16_t pb[4];
     int kind = 0;
     if (from == V_MENU && to != V_MENU) { kind = 1; b = dio_bb[dio_item_of(a, to) + 1]; }
     else if (to == V_MENU && from != V_MENU) { kind = -1; b = dio_bb[dio_item_of(a, from) + 1]; }
-    else if (from == V_LIBRARY && dio_part_of(a, to) >= 0) { kind = 1; b = PT_BB[dio_part_of(a, to)]; }
-    else if (to == V_LIBRARY && dio_part_of(a, from) >= 0) { kind = -1; b = PT_BB[dio_part_of(a, from)]; }
+    else if (from == V_LIBRARY && dio_part_of(a, to) >= 0) { kind = 1; pc_bb(dio_part_of(a, to), pb); b = pb; }
+    else if (to == V_LIBRARY && dio_part_of(a, from) >= 0) { kind = -1; pc_bb(dio_part_of(a, from), pb); b = pb; }
     if (!kind || b[2] <= b[0]) { dz.kind = 0; return; }        /* the desk not drawn yet: no move */
     for (int i = 0; i < 4; i++) dz.r[i] = 2.0f * b[i];
     dz_fit(dz.r);
@@ -157,9 +144,10 @@ enum { BK_WALL, BK_ALU, BK_FELT, BK_CUP, BK_PLATE, BK_LEAF };
 static int dio_bk(int sec)
 {
     switch (sec) {
-    case SEC_LIBRARY: case SEC_SONGS: case SEC_ARTISTS: case SEC_GENRES: case SEC_OSTS: case SEC_HISTORY:
-    case SEC_GAMES:
+    case SEC_LIBRARY: case SEC_HISTORY: case SEC_GAMES:
         return BK_ALU;                                   /* inside the case */
+    case SEC_GENRES: case SEC_OSTS: return BK_WALL;     /* the crate of records on the wall (th_dio_crate.h) */
+    case SEC_SONGS: case SEC_ARTISTS: return BK_WALL;   /* the address book on the desk (th_dio_lists.h) */
     case SEC_SEARCH: return BK_PLATE;                    /* inside the keyboard */
     case SEC_QUEUE: return BK_CUP;                       /* inside the headphones */
     case SEC_LIKED: return BK_LEAF;                      /* the pothos, up close */
@@ -244,8 +232,10 @@ static void dio_page(app *a, gfx *g)
     if (key != in_key) {
         gfx b;
         g_init(&b, in_bg, LCD_W, LCD_H, LCD_W);
-        for (int y = 0; y < DH; y++)
+        for (int y = 0; y < DH; y++) {
             for (int x = 0; x < DW; x++) ck_point(&b, x, y, dio_lit(dio_bk_cell(bk, x, y), x, y));
+            if ((y & 15) == 15) plat_yield();
+        }
         for (int s = 0; posters && s < 2; s++) {
             const char *map = s ? &PO_HK[0][0] : &PO_SK[0][0];
             const px16 *pal = s ? PO_HK_PAL : PO_SK_PAL;
@@ -267,12 +257,6 @@ static void dio_page(app *a, gfx *g)
 /* each section's thing, small (10 x 9 cells) */
 static const char *const DS_SSD[9] = { "..........", "..........", "..........", "gkkkkkkkkk", "gkwwwwkKks",
                                        "gkkkkkkkkk", "..........", "..........", ".........." };
-static const char *const DS_CPU[9] = { ".KKKKKKKK.", ".KSSSSSSK.", ".KSssssSK.", ".KSssssSK.", ".KSssssSK.",
-                                       ".KSssssSK.", ".KgSSSSSK.", ".KKKKKKKK.", ".........." };
-static const char *const DS_SINK[9] = { ".KKKKKKKK.", ".KssssssK.", ".KKKKKKKK.", ".KsssysK..", ".KKKyyKKK.",
-                                        ".KssysssK.", ".KKKKKKKK.", ".KssssssK.", ".KKKKKKKK." };
-static const char *const DS_GPU[9] = { "SSSSSSSSSS", "kkkkkkkkkk", "kKKKkkKKKk", "KkskKKksKK", "kKKKkkKKKk",
-                                       "kkkkkkkkkk", ".g......g.", "..........", ".........." };
 static const char *const DS_RAM[9] = { "..........", "..........", "wkkkkkkkkw", "wkkWWkkkkw", "wkkkkkkkkw",
                                        ".gggggggg.", "..........", "..........", ".........." };
 static const char *const DS_CASE[9] = { ".SSSSSSS..", ".SwwwwwS..", ".SwWwWwS..", ".SwwwwwS..", ".SwWwWwS..",
@@ -289,6 +273,10 @@ static const char *const DS_H2[9] = { "..SSSSSS..", "..SnnnnS..", "..SnnnnS..", 
                                       "..SKSSKS..", "..SSKKSS..", "..SSSSSS..", ".........." };
 static const char *const DS_CLOCK[9] = { "...WWWW...", "..WwwwwW..", ".WwwwkwwW.", ".Wwwwkwww.", ".WwwwkkkW.",
                                          ".WwwwwwwW.", "..WwwwwW..", "...WWWW...", ".........." };
+static const char *const DS_CRATE[9] = { "....y.....", ".o..y.l...", ".o.nyyl.W.", ".oonyylWW.", "uuuuuuuuuu",
+                                         "uuuuuuuuuu", "uuukkkkuuu", "uuuuuuuuuu", ".........." };
+static const char *const DS_BOOK[9] = { "..........", ".WWWW.WWW.", "WwwwwWwwwW", "WwkkwWkkwW", "WwwwwWwwwW",
+                                        "WwkkwWkkwW", "WwwwwWwwwW", "uuuuuuuuuu", ".........." };
 static const char *const DS_MON[9] = { "kkkkkkkkkk", "knnnnnnnnk", "knnnnnnnnk", "knnnnnnnnk", "kkkkkkkkkk",
                                        "....kk....", "...kkkk...", "..........", ".........." };
 
@@ -296,10 +284,9 @@ static void dio_spr(gfx *g, int x0, int y0, int sec)
 {
     const char *const *m;
     switch (sec) {
-    case SEC_SONGS: case SEC_GAMES: m = DS_SSD; break;
-    case SEC_ARTISTS: m = DS_CPU; break;
-    case SEC_GENRES: m = DS_SINK; break;
-    case SEC_OSTS: m = DS_GPU; break;
+    case SEC_GAMES: m = DS_SSD; break;
+    case SEC_SONGS: case SEC_ARTISTS: m = DS_BOOK; break;
+    case SEC_GENRES: case SEC_OSTS: m = DS_CRATE; break;
     case SEC_HISTORY: m = DS_RAM; break;
     case SEC_LIBRARY: m = DS_CASE; break;
     case SEC_SEARCH: m = DS_KEY; break;
@@ -339,7 +326,15 @@ static void dio_header(app *a, gfx *g, int sec, const char *title, const char *r
     txt_fit(a, g, F_SEMI12, 36, 20, t, 170, RP.ink, 0);
     int bl = px_battery(a, g, LCD_W - 8, 17, sec == SEC_LIBRARY ? RP_DAY.cream : RP.wink);
     px_time(a, g, bl - 10, 17, sec == SEC_LIBRARY ? RP_DAY.cream : RP.wink);
-    if (right) txt_right(a, g, F_MONO10, LCD_W - 60, 17, right, RP.wsub);
+    if (right) {                      /* between the tag and the time, shortened to fit, or not at all */
+        char s[16], r[64];
+        clock_text(s, sizeof s);
+        int xr = bl - 10 - text_w(F(a, F_MONO10), s, 0) - 10, room = xr - (3 + 36 + tw + 10 + 8);
+        if (room >= 40) {
+            text_fit(F(a, F_MONO10), right, room, 0, r, sizeof r);
+            txt_right(a, g, F_MONO10, xr, 17, r, RP.wsub);
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ rows, labels, buttons */
@@ -349,8 +344,11 @@ static row_ink dio_row(app *a, gfx *g, int y, int h, int state)
     if (state & ROW_FOCUS) {                             /* the parchment tag, sliding to it */
         float cy = cursor_y(a, y);
         int top = (int)lrintf(cy);
+        int sv[2];
+        cursor_clip(g, y, y + h + 2, sv);                 /* its shadow too */
         dio_tag(g, 6, top + 1, LCD_W - 14, h - 2);
         if (state & ROW_ADJ) g_fill(g, 7, top + 2, 4, h - 4, H(0xe2732a));
+        cursor_unclip(g, sv);
         ck_pointer(g, 0, top + h / 2, a->now_ms, RP.walnut_d, RP.cream);
         if (cy > y - 8 && cy < y + 8) { k.fg = RP.ink; k.sub = RP.sub; k.note = RP.ink; k.accent = RP.ink; k.on = 1; }
         return k;
@@ -438,183 +436,270 @@ static void dio_prints(app *a, gfx *g, int y0, int h, const char *name, const ch
     }
 }
 
-/* ------------------------------------------------------------------ the Library: inside the case */
-static void pc_scene(void)
+/* ------------------------------------------------------------------ the Library: inside the case
+ * The Terra with its lid off, seen from above, as the listener's photo of it shows (2026-10-25;
+ * the old one, opened out like a book, "the layout and actual look of the stuff just don't make
+ * sense"): the RTX 5080 down the left, the riser's red end on it and its ribbon folded over to
+ * the board, the spine with the 990 EVO at the top and the SN750 under the ribbon, the Noctua
+ * top right (its fan side-on, the heatsink's six pipe ends), the SF850 bottom right with its
+ * lead looping into it. Drawn in screen pixels, not the desk's cells: it's small. Beside it
+ * the sections as parchment cards, each with three covers of what's in it; the one picked
+ * lifts, and its part in the case stays lit while the rest dims. */
+#define PCW 98
+#define PCH 164
+#define PC_X 6
+#define PC_Y 35
+static px16 pc_px[PCH][PCW];
+static int pc_built;
+static const int16_t PT_PX[N_LIB][4] = {       /* each part's box in the case, px (inclusive) */
+    { 37, 10, 63, 21 },                        /* the 990 EVO */
+    { 64, 23, 93, 83 },                        /* the Noctua */
+    { 44, 77, 90, 150 },                       /* the SF850 */
+    { 4, 10, 37, 150 },                        /* the RTX 5080 */
+    { 9, 21, 69, 50 },                         /* the riser, its ribbon */
+    { 38, 51, 60, 65 },                        /* the SN750 */
+};
+static const char *const PT_SAYS[N_LIB] = { "Play: every song, A to Z", "Play: the people who made them",
+                                            "Play: what kind of music", "Play: games and films, series by series",
+                                            "Play: what you've played, newest first",
+                                            "Beat Orbit and the Fishing Hole" };
+
+static void pr(int x0, int y0, int x1, int y1, px16 c)
 {
-    const px16 BLK = H(0x17181b), BLK2 = H(0x232428), ALU = H(0xc4c6c4), ALU3 = H(0xdfe1df),
-               BEIGE = H(0xd8cdb6), BEIGE2 = H(0xb9ab90), BROWN = H(0x7a5440), NICKEL = H(0xd3d6da),
-               NICKEL2 = H(0xa4a8ae), RED = H(0xa82c38), RED2 = H(0x7c1f2a);
-    /* the desk under it, the case's floor; the case: its aluminium, its walnut front */
-    drect(0, 0, DW, DH, H(0x2a1d14), DO_NONE);
-    for (int y = 82; y < DH; y += 3)
-        for (int x = (y * 5) % 9; x < DW; x += 9 + y % 4) drect(x, y, x + 5, y + 1, H(0x34251a), DO_NONE);
-    drect(0, 0, DW, 80, ALU, DO_NONE);
-    drect(0, 0, DW, 1, ALU3, DO_NONE);
-    drect(0, 6, 4, 80, RP_DAY.walnut, DO_NONE);                     /* the walnut front */
-    for (int y = 9; y < 78; y += 5) drect(1, y, 3, y + 2, RP_DAY.walnut_l, DO_NONE);
-    drect(4, 6, 157, 78, BLK, DO_NONE);
-    drect(4, 78, 157, 80, H(0x0f1012), DO_NONE);
-    /* the side panel, hinged up: its slots, its two hinges */
-    for (int x = 8; x < 152; x += 3) drect(x, 1, x + 1, 5, H(0x55575a), DO_NONE);
-    drect(18, 4, 26, 7, H(0x111214), DO_NONE);
-    drect(134, 4, 142, 7, H(0x111214), DO_NONE);
-    /* the GPU's side: the riser over it, the card, a Noctua under it, the cables */
-    drect(8, 9, 62, 13, RED, DO_NONE);
-    drect(8, 12, 62, 13, RED2, DO_NONE);
-    for (int x = 12; x < 60; x += 6) drect(x, 10, x + 3, 11, H(0x8f2230), DO_NONE);
-    drect(56, 8, 63, 14, BLK2, DO_NONE);
-    /* the RTX 5080 Founders Edition: black, its fins either side, the silver X */
-    drect(5, 16, 73, 59, H(0x1b1c1f), PT_OSTS);
-    drect(5, 16, 73, 17, H(0x3a3c40), PT_OSTS);
-    drect(5, 58, 73, 59, H(0x0e0f11), PT_OSTS);
-    for (int y = 17; y < 58; y++)
-        for (int x = 6; x < 72; x++) {
-            float u = (x - 5) / 68.0f, v = (y - 16) / 43.0f;          /* across the card, 0..1 */
-            float bow = .06f * (1 - 4 * (u - .5f) * (u - .5f));        /* the arms bow outwards */
-            float a1 = u * .86f + .07f, a2 = (1 - u) * .86f + .07f;    /* where each arm crosses this column */
-            float d1 = fabsf(v - a1 + (u < .5f ? bow : -bow)), d2 = fabsf(v - a2 + (u < .5f ? -bow : bow));
-            int lobe = u < .5f ? (v > a1 && v < a2) : (v < a1 && v > a2);
-            float c = fabsf(u - .5f) * 2;                              /* 0 at the crossing */
-            if (d1 < .05f || d2 < .05f) {
-                px16 m = (d1 < .02f || d2 < .02f) ? (c < .35f ? H(0xf4f6f8) : H(0xd3d6da)) : H(0x8d9197);
-                dp(x, y, m, PT_OSTS);
-            } else if (lobe) {                                         /* the fins, their edge */
-                float e = d1 < d2 ? d1 : d2;
-                dp(x, y, e < .09f ? H(0x0e0f11) : x & 1 ? H(0x3d3f44) : H(0x1c1d20), PT_OSTS);
-            }
-        }
-    drect(5, 16, 6, 59, H(0x4a4c50), PT_OSTS);
-    drect(8, 62, 70, 64, H(0x101113), DO_NONE);                       /* its cables */
-    for (int k = 0; k < 3; k++) dline(10 + k * 7, 64, 30 + k * 9, 75, H(0x26282c), DO_NONE);
-    drect(40, 65, 72, 77, BEIGE, DO_NONE);                            /* a Noctua under it */
-    drect(42, 67, 70, 76, H(0x1d1e21), DO_NONE);
-    ddisc(56, 71.5f, 2.6f, BEIGE2, DO_NONE);
-    /* the spine: the board's back -- the two drives, the chipset under its heatsink */
-    drect(74, 6, 87, 78, H(0x1d1f23), DO_NONE);
-    drect(74, 6, 75, 78, H(0x2e3035), DO_NONE);
-    drect(86, 6, 87, 78, H(0x0e0f11), DO_NONE);
-    for (int y = 8; y < 78; y += 9) { dp(75, y, H(0xb9bcc0), DO_NONE); dp(85, y, H(0xb9bcc0), DO_NONE); }
-    /* Songs: the 990 EVO */
-    drect(77, 9, 84, 31, H(0x161719), PT_SONGS);
-    drect(78, 12, 83, 27, H(0x25272c), PT_SONGS);
-    drect(79, 13, 82, 20, H(0xe8e8e6), PT_SONGS);                     /* SAMSUNG */
-    drect(79, 22, 81, 25, H(0x6f8fc8), PT_SONGS);
-    for (int x = 78; x < 84; x += 2) dp(x, 30, H(0xc9a64a), PT_SONGS);
-    ddisc(80.5f, 10.5f, 1.4f, H(0xb9bcc0), PT_SONGS);
-    /* Games: the SN750, the gaming drive */
-    drect(77, 33, 84, 55, H(0x111214), PT_GAMES);
-    drect(78, 36, 83, 51, H(0x1c1d21), PT_GAMES);
-    drect(79, 37, 82, 43, H(0xe8e8e6), PT_GAMES);                     /* WD_BLACK */
-    drect(79, 45, 81, 48, H(0x9fa6b2), PT_GAMES);
-    for (int x = 78; x < 84; x += 2) dp(x, 54, H(0xc9a64a), PT_GAMES);
-    ddisc(80.5f, 34.5f, 1.4f, H(0xb9bcc0), PT_GAMES);
-    /* Genres: the B850I's chipset, its heatsink */
-    drect(76, 57, 86, 71, H(0x383b40), PT_GENRES);
-    drect(76, 57, 86, 58, H(0x5a5e64), PT_GENRES);
-    for (int y = 59; y < 70; y += 2) drect(77, y, 85, y + 1, H(0x4b4f55), PT_GENRES);
-    drect(78, 62, 84, 66, H(0x8d9197), PT_GENRES);
-    /* the CPU's side: the SF850, its cables, the Noctua on the floor */
-    drect(89, 15, 119, 57, H(0x1a1b1e), DO_NONE);
-    drect(89, 15, 119, 16, H(0x3a3c40), DO_NONE);
-    for (int y = 17; y < 56; y++)                                     /* its pattern of triangles */
-        for (int x = 90; x < 118; x++)
-            if ((y % 6 == 0) || ((x + y) % 6 == 0 && (y / 6) % 2 == 0) || ((x - y + 60) % 6 == 0 && (y / 6) % 2))
-                dp(x, y, H(0x26272b), DO_NONE);
-    static const char *const SAIL[5] = { "w....", "ww...", "wwww.", "wwwww", ".www." };
-    const px16 wc[1] = { H(0x9a9da2) };
-    dmap(102, 33, SAIL, 5, "w", wc, DO_NONE);
-    for (int c = 0; c < 4; c++) ddisc(c & 1 ? 116.5f : 91.5f, c & 2 ? 54.5f : 17.5f, .9f, H(0x55585e), DO_NONE);
-    for (int k = 0; k < 5; k++) dline(90 + k * 6, 58, 96 + k * 5, 62, H(0x2a2c30), DO_NONE);
-    drect(88, 58, 119, 60, H(0x111214), DO_NONE);
-    drect(89, 62, 119, 77, BEIGE, DO_NONE);
-    drect(89, 62, 119, 63, H(0xe8dfcb), DO_NONE);
-    drect(91, 64, 117, 76, H(0x1d1e21), DO_NONE);
-    for (int c = 0; c < 4; c++) dp(c & 1 ? 117 : 90, c & 2 ? 75 : 63, BEIGE2, DO_NONE);
-    /* Artists: the Noctua on the 9800X3D -- its fan to the side, the nickel fins, six heat pipes */
-    drect(120, 15, 125, 70, BEIGE, PT_ARTISTS);
-    drect(121, 17, 124, 68, BROWN, PT_ARTISTS);
-    for (int y = 19; y < 68; y += 7) drect(121, y, 124, y + 1, BEIGE2, PT_ARTISTS);
-    for (int x = 125; x < 155; x++) drect(x, 18, x + 1, 70, x & 1 ? NICKEL : NICKEL2, PT_ARTISTS);
-    for (int y = 30; y < 66; y += 12) drect(129, y, 151, y + 3, H(0x6e7278), PT_ARTISTS);   /* the notches */
-    for (int k = 0; k < 6; k++) {
-        ddisc(128.5f + k * 4.8f, 16.5f, 1.4f, H(0xeef0f2), PT_ARTISTS);
-        dp(128 + (int)(k * 4.8f), 16, H(0x8d9197), PT_ARTISTS);
-    }
-    drect(125, 69, 155, 70, H(0x6e7278), PT_ARTISTS);
-    /* History: the Vengeance sticks, their tops over the cooler */
+    for (int y = y0 < 0 ? 0 : y0; y <= y1 && y < PCH; y++)
+        for (int x = x0 < 0 ? 0 : x0; x <= x1 && x < PCW; x++) pc_px[y][x] = c;
+}
+
+static void pc_case(void)
+{
+    const int W = PCW, Hh = PCH;
+    const px16 SILV = H(0xcfcbc1), SILV_D = H(0xa9a59b), SILV_L = H(0xe6e2d8), BLK = H(0x141517),
+               BLK2 = H(0x1e1f22), BLK3 = H(0x2b2c30), TAN = H(0xddcbab), TAN_D = H(0xbfa985),
+               BROWN = H(0x6b4636), RED = H(0xb4524c), RED_D = H(0x8a3a36), DOT = H(0x8d8f8d),
+               SCREW = H(0x4a4b50), LEAD = H(0x0b0b0c), EDGE = H(0x3a3b40), PALE = H(0xd9d9d4);
+    /* the aluminium shell, its slatted sides, the brackets at either end */
+    pr(0, 0, W - 1, Hh - 1, SILV);
+    pr(0, 0, 1, Hh - 1, SILV_L);
+    pr(W - 2, 0, W - 1, Hh - 1, SILV_D);
+    pr(3, 3, W - 4, Hh - 4, BLK);
+    for (int y = 60; y < Hh - 14; y += 3) { pr(3, y, 4, y, SILV_D); pr(W - 6, y, W - 4, y, SILV_D); }
+    pr(3, 3, W - 4, 8, BLK3);
+    for (int x = 22; x < 46; x += 4) pr(x, 5, x, 5, DOT);
     for (int k = 0; k < 2; k++) {
-        int y = 7 + k * 4;
-        drect(121, y, 155, y + 3, H(0x1f2124), PT_HISTORY);
-        drect(121, y, 155, y + 1, H(0x3d4046), PT_HISTORY);
-        drect(128, y + 1, 145, y + 2, H(0xbfc2c6), PT_HISTORY);     /* VENGEANCE */
+        int x = k ? W - 22 : 7;
+        pr(x, 5, x + 3, 6, SCREW); pr(x + 1, 4, x + 2, 7, SCREW);
+    }
+    pr(3, Hh - 15, W - 4, Hh - 4, BLK3);
+    for (int x = 40; x < 64; x += 3) pr(x, Hh - 13, x, Hh - 13, DOT);
+    pr(46, Hh - 10, 58, Hh - 8, DOT);                                  /* the spine's slider */
+    pr(37, Hh - 11, 39, Hh - 7, SCREW); pr(36, Hh - 10, 40, Hh - 8, SCREW);
+    pr(10, Hh - 10, 22, Hh - 8, BLK);
+    /* the RTX 5080 from above: its black edge, then its silver end, a fan beside it */
+    pr(5, 10, 35, 86, BLK2);
+    for (int x = 20; x < 35; x += 3) pr(x, 60, x, 86, BLK3);
+    pr(7, 87, 31, 148, SILV);
+    pr(7, 87, 31, 88, SILV_L);
+    pr(30, 89, 31, 148, SILV_D);
+    pr(32, 90, 36, 146, BLK3);
+    for (int d = 100; d <= 260; d += 2) {
+        float r = d * 0.017453f;
+        int x = (int)(35.5f + 7 * cosf(r)), y = (int)(118.5f + 26 * sinf(r));
+        pr(x, y, x, y, EDGE);
+    }
+    /* the riser: its red end on the card, the ribbon folded four times across to the board */
+    pr(10, 23, 16, 61, RED);
+    pr(15, 23, 16, 61, RED_D);
+    pr(10, 40, 11, 42, BLK2);
+    pr(17, 25, 34, 60, H(0x0c0c0d));
+    for (int i = 0; i < 4; i++) {
+        int y = 22 + i * 8;
+        pr(35, y, 67, y, EDGE); pr(35, y + 8, 67, y + 8, EDGE);
+        pr(34, y + 1, 34, y + 7, EDGE); pr(68, y + 1, 68, y + 7, EDGE);
+        pr(35, y + 1, 67, y + 7, H(0x1a1b1e));
+    }
+    /* the spine: the board's edge, the 990 EVO at the top, the SN750 under the ribbon */
+    pr(36, 10, 38, 150, BLK3);
+    pr(39, 12, 39, 84, H(0x9a8d3a));
+    pr(41, 11, 62, 20, H(0xd7d9da));
+    pr(41, 11, 62, 12, H(0xf2f3f3));
+    pr(39, 13, 41, 18, H(0xc9a440));
+    pr(40, 53, 58, 63, H(0x1b1c1f));
+    pr(42, 55, 50, 58, PALE);
+    pr(54, 53, 58, 59, RED);
+    for (int y = 67; y <= 77; y += 5) {                                /* connectors, their pins */
+        pr(41, y, 50, y + 3, BLK3);
+        pr(44, y + 1, 44, y + 1, PALE); pr(47, y + 1, 47, y + 1, PALE);
+    }
+    /* the Noctua: its fan side-on (the blades, pc_live), the heatsink, six pipe ends, the fins */
+    pr(66, 24, 76, 82, TAN);
+    pr(66, 24, 67, 82, TAN_D);
+    pr(77, 27, 89, 82, H(0xc3c5c3));
+    static const int8_t PIPE[6] = { 31, 39, 45, 54, 61, 70 };
+    for (int k = 0; k < 6; k++) {
+        int y = PIPE[k];
+        pr(81, y, 83, y + 4, H(0x8b8d8b)); pr(80, y + 1, 84, y + 3, H(0x8b8d8b));
+        pr(81, y + 1, 83, y + 3, H(0xe8eae8));
+    }
+    for (int y = 28; y < 82; y += 2) pr(86, y, 91, y, H(0x9da09e));
+    pr(66, 10, 76, 22, H(0xc9c1b1));                                   /* the fan clip's top */
+    /* a Noctua case fan side-on, between the card and the supply */
+    pr(38, 95, 43, 146, H(0x24252a));
+    for (int y = 100; y <= 126; y += y == 100 ? 12 : 14) { pr(39, y, 42, y + 7, TAN); pr(40, y + 3, 40, y + 3, BROWN); }
+    /* the SF850: its hex mesh, its light, the lead looping in, the switch */
+    pr(45, 78, 89, 149, H(0x18191c));
+    pr(45, 78, 89, 79, EDGE);
+    for (int y = 82; y < 146; y += 3)
+        for (int x = 48 + (y / 3 % 2); x < 88; x += 3) pr(x, y, x, y, H(0x34353a));
+    pr(74, 82, 83, 91, H(0xd8dde6));
+    pr(76, 83, 76, 83, H(0x5577cc)); pr(80, 86, 80, 86, H(0x5577cc));
+    pr(53, 79, 57, 131, LEAD);
+    for (int y = 131; y <= 141; y++)                                   /* the loop's bottom */
+        for (int x = 53; x <= 70; x++) {
+            float dx = x + .5f - 61.5f, dy = y + .5f - 131.5f;
+            float o = dx * dx / (8.5f * 8.5f) + dy * dy / (9.5f * 9.5f), i = dx * dx / (3.6f * 3.6f) + dy * dy / (4.6f * 4.6f);
+            if (o <= 1 && i > 1) pr(x, y, x, y, LEAD);
+        }
+    pr(66, 124, 70, 131, LEAD);
+    pr(53, 81, 53, 129, EDGE);
+    pr(63, 110, 73, 125, LEAD);
+    pr(63, 110, 73, 111, EDGE);
+    pr(78, 124, 85, 137, LEAD);
+    pr(81, 126, 82, 126, PALE); pr(81, 129, 82, 129, PALE); pr(80, 127, 80, 128, PALE); pr(83, 127, 83, 128, PALE);
+    pr(81, 132, 81, 135, PALE);
+    pr(80, 112, 80, 112, H(0xe8e8e4)); pr(81, 111, 81, 111, H(0xe8e8e4)); pr(82, 112, 82, 112, H(0xe8e8e4));
+    pr(77, 117, 86, 117, H(0x77787c));                                 /* "// SF850" */
+}
+
+/* a case pixel on the screen: under the room's light, dimmed unless it's the picked part's */
+static px16 pc_ink(px16 c, int x, int y, int sel)
+{
+    const int16_t *b = PT_PX[sel];
+    c = dio_lit(c, (PC_X + x) >> 1, (PC_Y + y) >> 1);
+    return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] ? c : blend565(c, 0, 84);
+}
+
+static void pc_put(gfx *g, int x, int y, px16 c, int sel)
+{
+    g->px[(PC_Y + y) * g->stride + PC_X + x] = pc_ink(c, x, y, sel);
+}
+
+/* the camera's box for part p (cells) */
+static void pc_bb(int p, int16_t *b)
+{
+    const int16_t *r = PT_PX[p];
+    b[0] = (int16_t)((PC_X + r[0]) / 2); b[1] = (int16_t)((PC_Y + r[1]) / 2);
+    b[2] = (int16_t)((PC_X + r[2] + 2) / 2); b[3] = (int16_t)((PC_Y + r[3] + 2) / 2);
+}
+
+/* three covers for each card, worked out once (the library doesn't change while it runs):
+ * your most played songs, your most played artists (each one's most played song), the first
+ * genres' and soundtracks' first songs; History's are read each time */
+static uint32_t pc_cov[N_LIB][3];
+static int pc_ncov[N_LIB], pc_picked;
+
+static void pc_top(uint32_t *idx, int *sc, int *n, uint32_t v, int s)
+{
+    if (s <= 0) return;
+    int at = *n < 3 ? (*n)++ : (sc[2] < s ? 2 : -1);
+    if (at < 0) return;
+    idx[at] = v; sc[at] = s;
+    for (; at > 0 && sc[at] > sc[at - 1]; at--) {
+        uint32_t t = idx[at]; idx[at] = idx[at - 1]; idx[at - 1] = t;
+        int u = sc[at]; sc[at] = sc[at - 1]; sc[at - 1] = u;
     }
 }
 
-static const char *const PT_PART[N_LIB] = { "Samsung 990 EVO, 2 TB", "AMD Ryzen 7 9800X3D, under its Noctua",
-                                            "ASRock B850I Lightning WiFi", "NVIDIA GeForce RTX 5080",
-                                            "Corsair Vengeance DDR5, 2 x 16 GB", "WD_BLACK SN750, 500 GB" };
-static const char *const PT_SAYS[N_LIB] = { "Every song on the card. Play: all of them, A to Z.",
-                                            "The people who made them, A to Z.",
-                                            "What kind of music, sorted.",
-                                            "The games and films, series by series.",
-                                            "What you've played, newest first.",
-                                            "Beat Orbit and the Fishing Hole, for the wheel." };
-
-/* blades, turning (cells about cx, cy) */
-static void pc_blades(gfx *g, float cx, float cy, float r, float rot)
+static void pc_covers(app *a)
 {
-    for (int y = (int)(cy - r); y <= (int)(cy + r); y++)
-        for (int x = (int)(cx - r); x <= (int)(cx + r); x++) {
-            float dx = x + .5f - cx, dy = y + .5f - cy, d2 = dx * dx + dy * dy;
-            if (d2 < 3.6f * 3.6f || d2 > r * r) continue;
-            float u = datan2(dy, dx) / 6.2832f * 7 + rot * 7 + sqrtf(d2) * .09f;
-            float f = u - floorf(u);
-            if (f < .55f) dio_pt(g, x, y, f < .14f ? H(0x7a7e84) : H(0x50545a));
+    if (!pc_picked) {
+        pc_picked = 1;
+        int ss[3], sa[3], ns = 0, na = 0;
+        uint32_t n = lib_n(a->L), nar = lib_n_artists(a->L);
+        for (uint32_t ar = 0; ar < nar; ar++) {
+            uint32_t fi, c, best = LIB_NONE;
+            int tot = 0, bs = 0;
+            lib_artist(a->L, ar, &fi, &c);
+            for (uint32_t i = 0; i < c && fi + i < n; i++) {
+                int s = brain_ytm_plays(fi + i) + brain_play_count(fi + i);
+                tot += s;
+                if (s > bs) { bs = s; best = fi + i; }
+                pc_top(pc_cov[0], ss, &ns, fi + i, s);
+            }
+            if (best != LIB_NONE) pc_top(pc_cov[1], sa, &na, best, tot);
         }
+        pc_ncov[0] = ns; pc_ncov[1] = na;
+        static const int CK[2] = { CK_GENRE, CK_OST };
+        for (int k = 0; k < 2; k++) {
+            int m = 0;
+            for (uint32_t i = 0; i < a->cr[CK[k]].n && m < 3; i++)
+                m += crate_members(&a->cr[CK[k]], i, 0, &pc_cov[2 + k][m], 1);
+            pc_ncov[2 + k] = m;
+        }
+    }
+    pc_ncov[4] = brain_history(pc_cov[4], 3);
 }
 
-/* what moves in the case: the fans (the card's stand still until there's music, like the
- * real one's), Bubloo on top when he's asleep there, the pointer */
+/* what moves in the case: the Noctua's blades going by (faster with music), every frame */
 static void pc_live(app *a, gfx *g, uint32_t now)
 {
-    float t = now / 1000.0f, T = life_ms(now) / 1000.0f;
-    int playing = a->cur_valid && a->ps.playing;
-    uint8_t bands[12];
-    float bass = playing && plat_spectrum(bands) ? (bands[0] + bands[1] + bands[2]) / 765.0f : 0;
-    dio_close_light(a);
-    g_clip(g, 0, 0, LCD_W, BAR_Y);
-    pc_blades(g, 104, 69.5f, 6.6f, t * (playing ? .22f + .1f * bass : .12f));   /* the Noctua on the floor */
-    pc_blades(g, 56, 71.5f, 5.2f, -t * (playing ? .2f + .1f * bass : .1f));      /* and the one under the card */
-    dep e = life_at(T);
-    if (e.spot == SP_CASE && (e.act == AC_CURL || e.act == AC_LOAF || e.act == AC_NAP) && T - e.t0 > 8) {
-        dpose p;                                          /* him on top, seen from the side: belly, mitts, tail */
-        memset(&p, 0, sizeof p);
-        p.pose = DP_LOAF; p.x = 118; p.y = 6; p.tail = 1; p.t = T; p.swing = .2f;
-        p.inhale = dmod(T, 3.6f) < 1.5f;
-        dio_cat_draw(g, &p);
-    }
     int sel = fx_clamp(a->ls[V_LIBRARY].sel, 0, N_LIB - 1);
-    const int16_t *b = PT_BB[sel];
-    ck_pointer(g, 2 * b[0] - 8 < 0 ? 0 : 2 * b[0] - 8, b[1] + b[3], now, RP.walnut_d, RP.cream);
-    char line[96];
-    if (now - a->poke_ms > 9000 && e.spot == SP_CASE && e.act != AC_AWAY)
-        snprintf(line, sizeof line, "Bubloo is asleep on top of the case. It's warm.");
-    else snprintf(line, sizeof line, "%s", PT_SAYS[sel]);
-    txt_fit(a, g, F_BODY10, 10, 205, line, 300, RP_DAY.cream, 0);
-    g_noclip(g);
+    int playing = a->cur_valid && a->ps.playing;
+    int o = (int)(now / (playing ? 90 : 400) % 7);
+    for (int y = 24; y <= 82; y++) {
+        int m = ((y - 28 - o) % 7 + 7) % 7;
+        int bx = m == 0 ? 70 : m == 1 || m == 2 ? 71 : m == 3 ? 72 : -1;
+        for (int x = 68; x <= 76; x++) pc_put(g, x, y, x == bx ? H(0x6b4636) : H(0xddcbab), sel);
+    }
 }
 
 static void dio_pc(app *a, gfx *g, const mtile *tl, int sel)
 {
     dio_close_light(a);
     dio_screen_on = 1;
-    pc_scene();
-    dio_paint(g, PT_SONGS + sel);
-    txt(a, g, F_MONO10, 55, 109, "RTX 5080", dio_lit(H(0x8d9197), 39, 54), 0);
-    /* along the desk under it: the section, how many, the part it's in */
-    int w = txt(a, g, F_SEMI12, 10, 178, tl[sel].label, RP_DAY.cream, 0);
-    if (tl[sel].value) txt(a, g, F_MONO12, 10 + w + 10, 178, tl[sel].value, H(0xe8b84a), 0);
-    txt_fit(a, g, F_BODY10, 10, 192, PT_PART[sel], 300, H(0xbfb4a4), 0);
+    drect(0, 0, DW, DH, H(0x2a1d14), DO_NONE);                        /* the desk under it */
+    dio_paint(g, 0);
+    if (!pc_built) { pc_case(); pc_built = 1; }
+    g_fill_a(g, PC_X + 2, PC_Y + 2, PCW, PCH, C565(0, 0, 0), 70);
+    for (int y = 0; y < PCH; y++) {
+        for (int x = 0; x < PCW; x++) pc_put(g, x, y, pc_px[y][x], sel);
+        if ((y & 31) == 31) plat_yield();
+    }
+    const int16_t *b = PT_PX[sel];
+    int bx = PC_X + b[0] - 2, by = PC_Y + b[1] - 2, bw = b[2] - b[0] + 5, bh = b[3] - b[1] + 5;
+    px16 org = H(0xe2732a);
+    g_fill(g, bx, by, bw, 2, org); g_fill(g, bx, by + bh - 2, bw, 2, org);
+    g_fill(g, bx, by, 2, bh, org); g_fill(g, bx + bw - 2, by, 2, bh, org);
+    /* the cards */
+    pc_covers(a);
+    for (int i = 0; i < N_LIB; i++) {
+        int x = 110 + (i % 2) * 104, y = 37 + (i / 2) * 53, w = 101, h = 49, pick = i == sel;
+        if (pick) y -= 2;
+        g_fill_a(g, x + 2, y + 2, w, h, C565(0, 0, 0), 60);
+        g_fill(g, x, y, w, h, pick ? org : RP.walnut_d);
+        g_fill(g, x + 1, y + 1, w - 2, h - 2, pick ? blend565(RP.parch, DC_WHITE, 90) : RP.parch);
+        if (pick) g_fill(g, x + 1, y + 1, w - 2, 2, org);
+        const char *v = tl[i].value;
+        int cw = 0;
+        if (v && v[0] >= '0' && v[0] <= '9') {                         /* the count, not "newest first" */
+            char c[16];
+            int k = 0;
+            while (v[k] && v[k] != ' ' && k < 15) { c[k] = v[k]; k++; }
+            c[k] = 0;
+            cw = text_w(F(a, F_MONO10), c, 0) + 4;
+            txt_right(a, g, F_MONO10, x + w - 5, y + 15, c, RP.sub);
+        }
+        txt_fit(a, g, F_SEMI11, x + 5, y + 15, tl[i].label, w - 10 - cw, RP.ink, 0);
+        if (i == 5) {                                                   /* Games: the two of them */
+            ck_sym(g, SYM_ORBIT, x + 18, y + 33, 18, RP.ink, RP.parch, 0, 1);
+            ck_sym(g, SYM_FISH, x + 44, y + 33, 18, RP.ink, RP.parch, 0, 1);
+            continue;
+        }
+        for (int k = 0; k < pc_ncov[i]; k++) {
+            g_fill(g, x + 5 + k * 25, y + 20, 25, 25, RP.walnut_d);
+            cover(a, g, pc_cov[i][k], ART_S, x + 6 + k * 25, y + 21, 23);
+        }
+    }
+    txt_fit(a, g, F_BODY10, 110, 204, PT_SAYS[sel], LCD_W - 116, H(0xbfb4a4), 0);
     dio_header(a, g, SEC_LIBRARY, "Library", NULL);
     for (int y = 0; y < BAR_Y; y++) memcpy(dio_bg + y * LCD_W, g->px + y * g->stride, LCD_W * 2);
     dio_ok = 1;
@@ -632,98 +717,114 @@ static void dio_pc(app *a, gfx *g, const mtile *tl, int sel)
  * genre; how far in; why it's on; what you know about it (liked, how often you've played it,
  * its tempo, the colour the wall is in for it); what's next. The bezel round it, the power
  * light under it, as on the desk. */
-static void dio_chip(app *a, gfx *g, int *x, int y, const char *s, px16 swatch, px16 swatch2)
+/* a tag on the screen, the parchment ones the things on the desk wear */
+static void dio_chip(app *a, gfx *g, int *x, int y, int x1, const char *s, px16 swatch, px16 swatch2)
 {
     int w = text_w(F(a, F_BODY10), s, 0) + (swatch ? 26 : 14) + (swatch2 ? 9 : 0);
-    if (*x + w > LCD_W - 14) return;                         /* no room left on the row */
-    g_fill(g, *x, y, w, 16, H(0x2b3448));
-    g_fill(g, *x, y, w, 1, H(0x3a4560));
+    if (*x + w > x1) return;                                 /* no room left on the row */
+    g_fill(g, *x, y, w, 16, RP_DAY.walnut_d);
+    g_fill(g, *x + 1, y + 1, w - 2, 14, RP_DAY.parch);
     int tx = *x + 7;
     if (swatch) { g_fill(g, tx, y + 4, 8, 8, swatch); tx += 12; }
     if (swatch2) { g_fill(g, tx - 3, y + 4, 8, 8, swatch2); tx += 9; }
-    txt(a, g, F_BODY10, tx, y + 12, s, H(0xdfe5ef), 0);
-    *x += w + 6;
+    txt(a, g, F_BODY10, tx, y + 12, s, RP_DAY.ink, 0);
+    *x += w + 5;
 }
 
+/* Now playing: the monitor up close. The cover is its wallpaper (dimmed, so the words read)
+ * and, framed on it, the cover itself, sharp -- it's a screen; the words warm beside it, what
+ * you know about the song as the desk's tags, how far in along the screen's foot; under the
+ * monitor the desk, with what's next on it. The user, 2026-10-22: the old one (a terminal's
+ * "> now playing" in green on navy) didn't match the rest of the desk */
 static int dio_now(app *a, gfx *g)
 {
-    const px16 SCR = H(0x1f2636), INK = H(0xf4eee2), SUB = H(0x9aa7bd), ACC = H(0x9fb8dc), GRN = H(0x74b14b);
+    const px16 INK = H(0xf4eee2), SUB = H(0xcdbfa8), DIM = H(0x16120f), BEZ = H(0x232226);
     g_noclip(g);
-    g_fill(g, 0, 0, LCD_W, LCD_H, H(0x141416));                /* the bezel */
-    g_fill(g, 5, 5, LCD_W - 10, LCD_H - 14, SCR);
-    g_fill(g, LCD_W / 2 - 1, LCD_H - 5, 3, 2, RM_RED_);        /* the power light */
+    const int sx0 = 6, sy0 = 6, sx1 = LCD_W - 6, sy1 = 180;          /* the screen */
+    g_fill(g, 0, 0, LCD_W, sy1 + 6, BEZ);                            /* the bezel */
+    g_fill(g, 0, 0, LCD_W, 1, H(0x343338));
     const lib_track *t = a->cur_valid ? lib_get(a->L, a->cur) : NULL;
-    txt(a, g, F_MONO10, 14, 20, !t ? "> nothing on" : a->ps.playing ? "> now playing" : "> paused", GRN, 0);
-    px_battery(a, g, LCD_W - 14, 17, SUB);
     if (!t) {
-        txt(a, g, F_POSTER15, 14, 60, "Nothing on.", INK, T_TRACK(-3));
-        txt(a, g, F_BODY10, 14, 78, "Spin the wheel and press play.", SUB, 0);
-        return 1;
+        g_fill(g, sx0, sy0, sx1 - sx0, sy1 - sy0, DIM);
+        pf_text(g, &PF_PIXEL11, 132, 90, "Coda", INK, 2);
+        txt(a, g, F_BODY10, 98, 112, "Spin the wheel and press play.", SUB, 0);
+    } else {
+        dio_pixcover(a, g, a->cur, ART_M, sx0, sy0, sx1 - sx0, sy1 - sy0, 1, 196, DIM);
+        int tn[2][3];
+        wall_tones(a, a->cur, tn);
+        px16 acc = blend565(C565(tn[0][0], tn[0][1], tn[0][2]), INK, 120);
+        /* the cover, framed */
+        const int cs = 136, cx = 18, cy = 20;
+        g_fill(g, cx - 3, cy - 3, cs + 6, cs + 6, RP_DAY.walnut_d);
+        g_fill(g, cx - 2, cy - 2, cs + 4, cs + 4, INK);
+        dio_pixcover(a, g, a->cur, ART_L, cx, cy, cs, cs, 1, a->ps.playing ? 0 : 90, DIM);
+        /* the words */
+        const int x0 = cx + cs + 14, x1 = sx1 - 10, w = x1 - x0;
+        uint32_t len = a->ps.length_ms ? a->ps.length_ms : (uint32_t)t->dur * 1000u, at = a->ps.elapsed_ms;
+        int seeking = a->seek_ms && a->now_ms - a->seek_ms < 1500;
+        if (seeking) at = a->seek_to;
+        char e[16], tot[16];
+        mmss(e, sizeof e, at / 1000);
+        mmss(tot, sizeof tot, len / 1000);
+        txt(a, g, F_BODY10, x0, 32, e, seeking ? H(0xeaa22c) : INK, 0);
+        if (a->ps.playing) g_fill(g, x0 + text_w(F(a, F_BODY10), e, 0) + 5, 25, 5, 5, RP_DAY.red);
+        else txt(a, g, F_BODY10, x0 + text_w(F(a, F_BODY10), e, 0) + 6, 32, "paused", SUB, 0);
+        txt_right(a, g, F_BODY10, x1, 32, tot, SUB);
+        static const int fonts[3] = { F_POSTER15, F_BOLD11, F_BODY10 }, maxl[3] = { 3, 4, 6 };
+        char lines[6][TEXT_LINE_MAX];
+        int nl, f = fit_wrap(a, fonts, maxl, 3, t->title, w, lines, &nl);
+        int lh = f == F_POSTER15 ? 17 : f == F_BOLD11 ? 13 : 12, y = 56;
+        for (int k = 0; k < nl; k++) txt(a, g, f, x0, y + lh * k, lines[k], INK, f == F_POSTER15 ? T_TRACK(-3) : 0);
+        y += lh * (nl - 1) + 17;
+        char al[2][TEXT_LINE_MAX];
+        int na = text_wrap(F(a, F_SEMI12), t->artist, w, 2, 0, al);
+        for (int k = 0; k < na; k++) txt(a, g, F_SEMI12, x0, y + 14 * k, al[k], acc, 0);
+        y += 14 * (na - 1) + 16;
+        if (a->why[0] && y < 132) {                             /* why it's on: its first reason (no room for all) */
+            char why[sizeof a->why], wl[2][TEXT_LINE_MAX];
+            snprintf(why, sizeof why, "%s", a->why);
+            char *cm = strstr(why, ", ");
+            if (cm) *cm = 0;
+            if (why[0] >= 'a' && why[0] <= 'z') why[0] = (char)(why[0] - 'a' + 'A');
+            int nw = text_wrap(F(a, F_BODY10), why, w, y < 120 ? 2 : 1, 0, wl);
+            for (int k = 0; k < nw; k++) txt(a, g, F_BODY10, x0, y + 12 * k, wl[k], SUB, 0);
+        }
+        /* what you know about it, as tags along the cover's foot */
+        int x = x0;
+        char s2[48];
+        const int ty = cy + cs - 16;
+        if (a->repeat1) dio_chip(a, g, &x, ty, x1, "on repeat", H(0xeaa22c), 0);
+        if (brain_is_liked(a->cur)) dio_chip(a, g, &x, ty, x1, "liked", H(0xd8382c), 0);
+        int plays = brain_play_count(a->cur) + brain_ytm_plays(a->cur);
+        if (plays > 0) snprintf(s2, sizeof s2, plays == 1 ? "played once" : "played %d times", plays);
+        else snprintf(s2, sizeof s2, "new to you");
+        dio_chip(a, g, &x, ty, x1, s2, 0, 0);
+        int bpm10 = brain_bpm10(a->cur);
+        if (bpm10 > 300) { snprintf(s2, sizeof s2, "%d BPM", (bpm10 + 5) / 10); dio_chip(a, g, &x, ty, x1, s2, 0, 0); }
+        /* how far in: a line along the screen's foot */
+        int fill = len ? (int)((uint64_t)(sx1 - sx0 - 24) * (at > len ? len : at) / len) : 0;
+        g_fill(g, sx0 + 12, sy1 - 12, sx1 - sx0 - 24, 2, blend565(DIM, INK, 60));
+        g_fill(g, sx0 + 12, sy1 - 12, fill, 2, seeking ? H(0xeaa22c) : INK);
     }
-    /* the cover, and beside it the words, as big as they'll go */
-    const int cs = 112, cx = 14, cy = 28, x0 = cx + cs + 12, w = LCD_W - 14 - x0;
-    g_fill(g, cx - 1, cy - 1, cs + 2, cs + 2, H(0x0e1118));
-    cover(a, g, a->cur, ART_M, cx, cy, cs);
-    static const int fonts[3] = { F_POSTER15, F_BOLD11, F_BODY10 }, maxl[3] = { 3, 5, 7 };
-    char lines[7][TEXT_LINE_MAX];
-    int nl, f = fit_wrap(a, fonts, maxl, 3, t->title, w, lines, &nl);
-    int lh = f == F_POSTER15 ? 17 : f == F_BOLD11 ? 13 : 12, y = cy + (f == F_POSTER15 ? 14 : 11);
-    for (int k = 0; k < nl; k++)
-        txt(a, g, f, x0, y + lh * k, lines[k], INK, f == F_POSTER15 ? T_TRACK(-3) : 0);
-    y += lh * (nl - 1) + 17;
-    char al[2][TEXT_LINE_MAX];
-    int na = text_wrap(F(a, F_SEMI12), t->artist, w, 2, 0, al);
-    for (int k = 0; k < na; k++) txt(a, g, F_SEMI12, x0, y + 14 * k, al[k], ACC, 0);
-    y += 14 * (na - 1) + 14;
-    if (t->genre[0] && y < cy + cs + 4) txt_fit(a, g, F_BODY10, x0, y, t->genre, w, SUB, 0);
-    /* how far in */
-    uint32_t len = a->ps.length_ms ? a->ps.length_ms : (uint32_t)t->dur * 1000u, at = a->ps.elapsed_ms;
-    int seeking = a->seek_ms && a->now_ms - a->seek_ms < 1500;
-    if (seeking) at = a->seek_to;
-    char e[16], tot[16];
-    mmss(e, sizeof e, at / 1000);
-    mmss(tot, sizeof tot, len / 1000);
-    int py = cy + cs + 18, bx0 = 54, bx1 = LCD_W - 54;
-    txt(a, g, F_MONO10, 14, py + 4, e, seeking ? H(0xeaa22c) : INK, 0);
-    txt_right(a, g, F_MONO10, LCD_W - 14, py + 4, tot, SUB);
-    g_fill(g, bx0, py, bx1 - bx0, 3, H(0x39445a));
-    int fill = len ? (int)((uint64_t)(bx1 - bx0) * (at > len ? len : at) / len) : 0;
-    g_fill(g, bx0, py, fill, 3, seeking ? H(0xeaa22c) : GRN);
-    g_fill(g, bx0 + fill - 1, py - 2, 3, 7, INK);
-    /* why it's on */
-    y = py + 22;
-    if (a->why[0]) {
-        char wl[2][TEXT_LINE_MAX];
-        int nw = text_wrap(F(a, F_BODY10), a->why, LCD_W - 28, 2, 0, wl);
-        for (int k = 0; k < nw; k++) txt(a, g, F_BODY10, 14, y + 12 * k, wl[k], SUB, 0);
-        y += 12 * nw + 4;
-    }
-    /* what you know about it, in chips */
-    int x = 14;
-    char s[48];
-    if (brain_is_liked(a->cur)) dio_chip(a, g, &x, y, "liked", H(0xd8382c), 0);
-    int plays = brain_play_count(a->cur) + brain_ytm_plays(a->cur);
-    if (plays > 0) { snprintf(s, sizeof s, plays == 1 ? "played once" : "played %d times", plays); dio_chip(a, g, &x, y, s, 0, 0); }
-    else dio_chip(a, g, &x, y, "new to you", 0, 0);
-    int bpm10 = brain_bpm10(a->cur);
-    if (bpm10 > 300) { snprintf(s, sizeof s, "%d BPM", (bpm10 + 5) / 10); dio_chip(a, g, &x, y, s, 0, 0); }
-    int tn[2][3], from_cover = wall_tones(a, a->cur, tn);    /* the wall's two tones, and where from */
-    if (from_cover) snprintf(s, sizeof s, "the wall: the cover");
-    else snprintf(s, sizeof s, "the wall: %s", VIBE_NAME[vibe_rank(a->cur, NULL)]);
-    dio_chip(a, g, &x, y, s, C565(tn[0][0], tn[0][1], tn[0][2]), C565(tn[1][0], tn[1][1], tn[1][2]));
-    /* what's next, or the notice */
-    int ny = LCD_H - 34;
-    g_fill(g, 5, ny - 6, LCD_W - 10, 1, H(0x2b3448));
-    if (a->notice[0]) { txt_fit(a, g, F_BOLD11, 14, ny + 14, a->notice, LCD_W - 28, INK, 0); return 1; }
+    g_fill(g, LCD_W / 2 - 1, sy1 + 2, 3, 2, RM_RED_);                /* the power light */
+    px_battery(a, g, LCD_W - 14, 17, INK);
+    /* the desk under it: what's next, or the notice */
+    const int dy = sy1 + 6;
+    const px16 bink = RP.cream, bsub = RP.felt_l;
+    ck_material(g, 0, dy / 2, 160, LCD_H / 2, MAT_WOOD, 12, 0);
+    ck_rect(g, 0, dy / 2, 160, dy / 2 + 1, RP.walnut_hi);
+    if (a->notice[0]) { txt_fit(a, g, F_BOLD11, 12, dy + 30, a->notice, LCD_W - 24, bink, 0); return 1; }
     uint32_t nx = a->qpos + 1 < a->qn ? a->q[a->qpos + 1] : LIB_NONE;
     const lib_track *n = nx != LIB_NONE ? lib_get(a->L, nx) : NULL;
     if (n) {
-        cover(a, g, nx, ART_S, 14, ny - 1, 24);
-        txt(a, g, F_MONO10, 46, ny + 9, a->qsrc[a->qpos + 1] == QS_AUTO ? "next, autoplay" : "next", GRN, 0);
-        int nw2 = text_w(F(a, F_MONO10), a->qsrc[a->qpos + 1] == QS_AUTO ? "next, autoplay" : "next", 0);
-        txt_fit(a, g, F_BOLD11, 46 + nw2 + 8, ny + 9, n->title, LCD_W - 60 - nw2 - 8, INK, 0);
-        txt_fit(a, g, F_BODY10, 46, ny + 21, n->artist, LCD_W - 60, SUB, 0);
-    } else txt(a, g, F_BODY10, 14, ny + 14, "Nothing after it yet: autoplay picks one as it ends.", SUB, 0);
+        g_fill(g, 11, dy + 10, 36, 36, RP.walnut_d);
+        cover(a, g, nx, ART_S, 12, dy + 11, 34);
+        const char *lab = a->repeat1 ? "on repeat; Next goes to" :
+                          a->qsrc[a->qpos + 1] == QS_AUTO ? "next, autoplay" : "next";
+        txt(a, g, F_BODY10, 56, dy + 19, lab, bsub, 0);
+        txt_fit(a, g, F_BOLD11, 56, dy + 32, n->title, LCD_W - 68, bink, 0);
+        txt_fit(a, g, F_BODY10, 56, dy + 44, n->artist, LCD_W - 68, bsub, 0);
+    } else txt(a, g, F_BODY10, 12, dy + 30, "Nothing after it yet: autoplay picks one as it ends.", bsub, 0);
     return 1;
 }
 

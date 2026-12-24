@@ -47,6 +47,7 @@ void plat_queue_add(uint32_t idx, int next);  /* next: right after the current t
 int plat_queue_remove(int pos);               /* 0 ok, -1 not supported here */
 int plat_queue_read(uint32_t *idx, int cap, int *pos);   /* the player's queue (app start) */
 void plat_jump(int pos);                      /* play queue position pos from the start */
+void plat_repeat_one(int on);                 /* the song plays again when it ends (Next still moves on) */
 void plat_stop(void);
 void plat_toggle(void);
 void plat_screen_off(void);        /* the backlight off now; any button brings it back */
@@ -54,6 +55,7 @@ void plat_skip(int dir);                      /* +1 next, -1 previous */
 void plat_seek(uint32_t pos_ms);              /* absolute; clamped short of the end */
 void plat_beep(int hz, int ms, int amp);      /* wheel detent tick */
 int plat_input_pending(void);                 /* a button is waiting: not the moment for slow work */
+void plat_yield(void);                        /* mid-way through slow drawing: let the music and Bluetooth run */
 int plat_spectrum(uint8_t bands[12]);         /* 0 if unavailable */
 /* playback stuck (the app's watchdog): a line on the audio path's state for the log, and the
  * platform's own rescues -- 2: restart the wireless audio (0 if not on it), 3: restart the
@@ -117,5 +119,11 @@ int plat_dev_get(int which);
 void plat_dev_set(int which, int value);      /* applied at once */
 void plat_dev_range(int which, int *lo, int *hi, int *step);
 void plat_dev_save(void);                     /* persist what was set */
+
+/* The power test (Coda OS on the H2): with music playing and the screen off, a few changes
+ * each switched on and off in turns while the battery's voltage is read, to see what each
+ * would save. cmd 0 asks, 1 starts (0 and *what says why it can't), 2 stops. *what: where
+ * it is ("2 of 6, 9 min"), or how the last one ended. -1 = not on this platform. */
+int plat_power_test(int cmd, char *what, size_t n);
 
 #endif

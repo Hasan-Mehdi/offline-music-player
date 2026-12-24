@@ -78,5 +78,6 @@ uint32_t app_wheel_item(app *a, int i);
 void app_set_night(app *a, int night);   /* -1 = auto by clock */
 void app_set_skin(app *a, int skin);     /* the theme (Settings > Theme) */
 int app_skin(const app *a);
+int app_view(const app *a);         /* the page on screen (V_*), for the log */
 
 #endif

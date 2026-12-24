@@ -50,6 +50,9 @@ void brain_radio_seed(uint32_t idx);            /* the song a radio started on: 
 int brain_is_liked(uint32_t idx);
 int brain_liked(uint32_t *out, int cap);        /* newest like first */
 int brain_history(uint32_t *out, int cap);      /* newest first, distinct */
+/* the same, with when each was last played (the play log's clock, seconds) and how many
+ * times it played that day */
+int brain_history_days(uint32_t *out, uint32_t *when, uint16_t *that_day, int cap);
 int brain_play_count(uint32_t idx);
 int brain_disliked(uint32_t idx);               /* turned down (and not liked since) */
 /* engine-3 packs: a track's tempo x10 (0 unknown) and its YouTube Music plays */

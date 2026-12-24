@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "app.h"
 #include "boot.h"
@@ -36,10 +37,45 @@ static void key(key_kind k, int d)
     run(16);
 }
 
+/* SHOTS_AUDIT: each shot also says where text lands on other text (gfx.h text_audit) */
+static text_audit TA;
+static char ta_seen[64][100];
+static int ta_n;
+static void ta_hit(const char *under, const char *over, int x, int y)
+{
+    char k[100];
+    snprintf(k, sizeof k, "\"%.40s\" under \"%.40s\"", under, over);
+    for (int i = 0; i < ta_n; i++) if (!strcmp(ta_seen[i], k)) return;
+    if (ta_n < 64) snprintf(ta_seen[ta_n++], sizeof ta_seen[0], "%s", k);
+    printf("    OVERLAP %s at %d,%d\n", k, x, y);
+}
+
 static void shot(const char *name)
 {
     char p[600];
+    if (getenv("SHOTS_AUDIT")) {
+        memset(TA.own, 0, sizeof TA.own);
+        TA.n = TA.cur = 0;
+        TA.fb = fb;
+        TA.hit = ta_hit;
+        ta_n = 0;
+        g_ta = &TA;
+        printf("  [%s]\n", name);
+    }
     app_draw(A, &G);
+    if (g_ta) {                                        /* text mostly drawn over by what came after */
+        static uint16_t left[TA_MAX];
+        memset(left, 0, sizeof left);
+        for (int i = 0; i < LCD_W * LCD_H; i++) if (TA.own[i]) left[TA.own[i]]++;
+        for (int i = 1; i <= TA.n; i++) {
+            if (TA.inked[i] < 20 || left[i] * 10 >= TA.inked[i] * 6 || TA.str[i][0] == '<') continue;
+            int shown = 0;
+            for (int j = 1; j <= TA.n && !shown; j++)
+                shown = j != i && !strcmp(TA.str[j], TA.str[i]) && left[j] * 10 >= TA.inked[j] * 6;
+            if (!shown) printf("    COVERED \"%.40s\": %d of %d pixels left\n", TA.str[i], left[i], TA.inked[i]);
+        }
+    }
+    g_ta = NULL;
     snprintf(p, sizeof p, "%s/%s.png", out_dir, name);
     plat_host_png(p, fb, LCD_W, LCD_H, 1);
     snprintf(p, sizeof p, "%s/%s@2x.png", out_dir, name);
@@ -104,16 +140,16 @@ int main(int argc, char **argv)
         plat_host_set_battery(46, 1, 0);
         key(K_PLAY, 0);                                /* any button: the player proper */
         run(600);
-        static const int SK[3] = { 0, 7, 1 };
+        static const int SK[2] = { 0, 1 };
         char nm[64];
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 2; i++) {
             app_set_skin(A, SK[i]);
             app_open(A, V_MENU);
             top();
             run(2500);
             snprintf(nm, sizeof nm, "chg_home_t%d", SK[i]); shot(nm);
         }
-        app_set_skin(A, 7);
+        app_set_skin(A, 1);
         app_open(A, V_SETTINGS);
         run(2500);
         shot("chg_dio_h2");
@@ -121,12 +157,281 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    if (getenv("SHOTS_CRATES")) {                      /* 10-25: Genres and Soundtracks, under their dividers */
+        static const int SK[2] = { 0, 1 };
+        char nm[64];
+        for (int i = 0; i < 2; i++) {
+            app_set_skin(A, SK[i]);
+            for (int v = 0; v < 2; v++) {
+                const char *tag = v ? "ost" : "gen";
+                app_open(A, v ? V_OST : V_GENRES);
+                top(); run(900);
+                for (int p = 0; p < 5; p++) {          /* a page at a time, top to bottom */
+                    snprintf(nm, sizeof nm, "cr_%s_s%d_%d", tag, SK[i], p); shot(nm);
+                    key(K_SCROLL, 6); run(500);
+                }
+                top(); key(K_SCROLL, 1); key(K_PLAY, 0); run(900);   /* the second one, opened */
+                snprintf(nm, sizeof nm, "cr_%s_s%d_open", tag, SK[i]); shot(nm);
+                key(K_BACK, 0); key(K_BACK, 0); run(400);
+            }
+        }
+        printf("ok -> %s\n", out_dir);
+        return 0;
+    }
+
+    if (getenv("SHOTS_BOOK")) {                        /* 10-25: Songs and Artists' address book, its pages turning (bk_*) */
+        char nm[64];
+        static const int TURN[6] = { 1, 1, 8, 260, -1, 40 };    /* a name, a page, letters on, back, a page */
+        run(1500);
+        app_set_skin(A, 1);
+        app_set_night(A, 0);
+        plat_host_set_clock(16, 0);
+        for (int kind = 0; kind < 2; kind++) {
+            const char *tag = kind ? "song" : "art";
+            int f = 0;
+            app_open(A, V_LIBRARY); top(); key(K_SCROLL, kind ? 0 : 1); run(600);
+            key(K_PLAY, 0); run(1200);
+            key(K_SCROLL, kind ? 9000 : 2950); run(1200);
+            snprintf(nm, sizeof nm, "bk_%s", tag); shot(nm);
+            for (int t = 0; t < 6; t++) {
+                key(K_SCROLL, TURN[t]);
+                for (int k = 0; k < 12; k++) {
+                    snprintf(nm, sizeof nm, "bkf_%s_%03d", tag, f++); shot(nm);
+                    run(33);
+                }
+                run(600);
+            }
+        }
+        app_set_night(A, 1); run(300);
+        app_open(A, V_LIBRARY); top(); key(K_SCROLL, 1); run(600); key(K_PLAY, 0); key(K_SCROLL, 1200); run(1500);
+        shot("bk_art_night");
+        printf("ok -> %s\n", out_dir);
+        return 0;
+    }
+    if (getenv("SHOTS_DIO_LISTS")) {                   /* 10-25: Songs and Artists' letter rail, History by day (dl_*) */
+        char nm[64];
+        static const struct { int part; const char *name; int jump[4]; } P[3] = {
+            { 1, "art", { 1, 600, 2500, 100000 } }, { 0, "song", { 1, 9000, 40, 100000 } }, { 4, "hist", { 1, 12, 30, 100000 } },
+        };
+        run(1500);
+        app_set_skin(A, 1);
+        app_set_night(A, 0);
+        plat_host_set_clock(16, 0);
+        for (int i = 0; i < 3; i++) {
+            app_open(A, V_LIBRARY); top(); key(K_SCROLL, P[i].part); run(600);
+            key(K_PLAY, 0); run(1500);
+            snprintf(nm, sizeof nm, "dl_%s_0", P[i].name); shot(nm);
+            for (int k = 0; k < 4; k++) {
+                key(K_SCROLL, P[i].jump[k]); run(50);
+                snprintf(nm, sizeof nm, "dl_%s_%d_mid", P[i].name, k + 1); shot(nm);
+                run(800);
+                snprintf(nm, sizeof nm, "dl_%s_%d", P[i].name, k + 1); shot(nm);
+            }
+        }
+        app_open(A, V_QUEUE); run(1200);
+        shot("dl_queue_empty");
+        app_set_night(A, 1); run(300);
+        app_open(A, V_LIBRARY); top(); key(K_SCROLL, 1); run(600); key(K_PLAY, 0); key(K_SCROLL, 900); run(1500);
+        shot("dl_art_night");
+        printf("ok -> %s\n", out_dir);
+        return 0;
+    }
+    if (getenv("SHOTS_DIO_TOUR")) {                    /* 10-25: every Diorama page as it stands (tour_*) */
+        char nm[64];
+        run(1500);
+        app_set_skin(A, 1);
+        app_set_night(A, 0);
+        plat_host_set_clock(16, 0);
+        app_open(A, V_LIBRARY); run(1500);
+        for (int k = 0; k < 6; k++) {                  /* the Library's parts, each opened */
+            app_open(A, V_LIBRARY); top(); key(K_SCROLL, k); run(600);
+            key(K_PLAY, 0); run(1500);
+            snprintf(nm, sizeof nm, "tour_lib%d", k); shot(nm);
+            key(K_SCROLL, 3); run(600);
+            snprintf(nm, sizeof nm, "tour_lib%d_down", k); shot(nm);
+        }
+        static const struct { int view; const char *name; } V[] = {
+            { V_WHEEL, "wheel" }, { V_NOW, "now" }, { V_QUEUE, "queue" }, { V_SAVED, "saved" },
+            { V_BT, "bt" }, { V_CLOCK, "clock" }, { V_KEYS, "keys" },
+        };
+        for (unsigned i = 0; i < sizeof V / sizeof V[0]; i++) {
+            app_open(A, V[i].view); run(1500);
+            snprintf(nm, sizeof nm, "tour_%s", V[i].name); shot(nm);
+        }
+        app_open(A, V_MENU); top(); key(K_SCROLL, 1); run(800);   /* the pothos: Liked */
+        key(K_PLAY, 0); run(1500);
+        shot("tour_liked");
+        printf("ok -> %s\n", out_dir);
+        return 0;
+    }
+    if (getenv("SHOTS_CRATE_DIO")) {                   /* 10-25: Diorama's crate of records, by day and night */
+        char nm[64];
+        run(1500);
+        app_set_skin(A, 1);
+        plat_host_set_clock(16, 0);
+        if (getenv("SHOTS_CRATE_DIO_FRAMES")) {        /* the fan sliding, frame by frame (dcf_<page>_<n>) */
+            static const int TURNS[4] = { 1, 1, -1, 3 };
+            app_set_night(A, 0);
+            for (int v = 0; v < 2; v++) {
+                const char *tag = v ? "ost" : "gen";
+                int f = 0;
+                app_open(A, v ? V_OST : V_GENRES);
+                top(); key(K_SCROLL, v ? 10 : 7); run(900);
+                for (int t = 0; t < 4; t++) {
+                    key(K_SCROLL, TURNS[t]);
+                    for (int k = 0; k < 14; k++) {
+                        snprintf(nm, sizeof nm, "dcf_%s_%03d", tag, f++); shot(nm);
+                        run(33);
+                    }
+                    run(400);
+                }
+                key(K_BACK, 0); run(400);
+            }
+            printf("ok -> %s\n", out_dir);
+            return 0;
+        }
+        for (int night = 0; night < 2; night++) {
+            app_set_night(A, night);
+            for (int v = 0; v < 2; v++) {
+                const char *tag = v ? "ost" : "gen";
+                app_open(A, v ? V_OST : V_GENRES);
+                top(); run(900);
+                snprintf(nm, sizeof nm, "dc_%s_n%d_top", tag, night); shot(nm);
+                if (night) { key(K_BACK, 0); run(400); continue; }
+                for (int p = 0; p < 4; p++) {          /* a turn at a time: the slide, then settled */
+                    key(K_SCROLL, 1); run(60);
+                    snprintf(nm, sizeof nm, "dc_%s_step%d_mid", tag, p); shot(nm);
+                    run(600);
+                    snprintf(nm, sizeof nm, "dc_%s_step%d", tag, p); shot(nm);
+                }
+                key(K_SCROLL, v ? 11 : 6); run(900);   /* SNES; Pokemon Black & White */
+                snprintf(nm, sizeof nm, "dc_%s_mid", tag); shot(nm);
+                key(K_SCROLL, 40); run(900);
+                snprintf(nm, sizeof nm, "dc_%s_far", tag); shot(nm);
+                key(K_SCROLL, 100000); run(900);
+                snprintf(nm, sizeof nm, "dc_%s_end", tag); shot(nm);
+                key(K_PLAY, 0); run(900);              /* the last one, opened */
+                snprintf(nm, sizeof nm, "dc_%s_open", tag); shot(nm);
+                key(K_BACK, 0); key(K_BACK, 0); run(400);
+            }
+        }
+        printf("ok -> %s\n", out_dir);
+        return 0;
+    }
+
     /* wheel: open it, play the focused (most recent) track, let it run a while */
     app_open(A, V_WHEEL);
     key(K_PLAY, 0);
+    if (getenv("SHOTS_BENCH")) {                       /* 10-25: what a Wheel frame costs, by part (host, relative) */
+        app_set_skin(A, atoi(getenv("SHOTS_BENCH")));
+        run(1500);
+        uint32_t n = brain_n();
+        for (int k = 0; k < 12; k++) { app_play(A, (uint32_t)((k * 2654435761u) % n)); run(32000); }
+        app_open(A, V_WHEEL); run(1500);
+        const int N = 200;
+        clock_t c0 = clock();
+        for (int i = 0; i < N; i++) { app_event(A, (ui_ev){ K_SCROLL, (i / 6) % 2 ? -1 : 1 }); app_tick(A, plat_ms()); app_draw(A, &G); plat_host_advance(16); }
+        clock_t c1 = clock();
+        for (int i = 0; i < N; i++) app_draw(A, &G);
+        clock_t c2 = clock();
+        app_open(A, V_MENU); run(900);
+        clock_t c3 = clock();
+        for (int i = 0; i < N; i++) app_draw(A, &G);
+        clock_t c4 = clock();
+        printf("wheel, turning: %.2f ms/frame\nwheel, still: %.2f ms/frame\nhome: %.2f ms/frame\n",
+               1000.0 * (c1 - c0) / CLOCKS_PER_SEC / N, 1000.0 * (c2 - c1) / CLOCKS_PER_SEC / N,
+               1000.0 * (c4 - c3) / CLOCKS_PER_SEC / N);
+        return 0;
+    }
+    if (getenv("SHOTS_SAK")) {                         /* 10-25: Sakurai redone: the home round, its pages, night */
+        static const uint8_t kef[6] = { 0x04, 0x52, 0xc7, 0x77, 0x88, 0x99 };
+        char nm[64];
+        app_set_skin(A, 0);
+        app_set_night(A, 0);
+        run(1500);
+        uint32_t n = brain_n();                        /* a few songs started and kept: the Wheel fills */
+        for (int k = 0; k < 9; k++) { app_play(A, (uint32_t)((k * 2654435761u) % n)); run(32000); }
+        const char *id = getenv("SHOTS_SAK");          /* then this one, if it's in the pack (a long title) */
+        if (strlen(id) == 11 && brain_find(id) < n) { app_play(A, brain_find(id)); run(20000); }
+        plat_bt_power(1);
+        run(1600);
+        plat_bt_connect(kef);
+        run(2600);
+        app_open(A, V_MENU);
+        top();
+        run(900);
+        for (int i = 0; i < 11; i++) {                 /* round the home: the panels, the tags */
+            snprintf(nm, sizeof nm, "sak_home%02d", i); shot(nm);
+            key(K_SCROLL, 1); run(700);
+        }
+        for (int i = 0; i < 4; i++) { key(K_SCROLL, 1); run(16 * 3); snprintf(nm, sizeof nm, "sak_pop%d", i); shot(nm); run(700); }
+        app_open(A, V_LIBRARY); run(900); shot("sak_library");
+        key(K_SCROLL, 1); run(900); shot("sak_library_artists");
+        app_open(A, V_SETTINGS); run(900); shot("sak_settings");
+        app_open(A, V_NOW); run(900); shot("sak_now");
+        app_open(A, V_QUEUE); run(900); shot("sak_queue");
+        app_open(A, V_EXPLORE); run(900); shot("sak_explore");
+        app_open(A, V_WHEEL); run(1500); shot("sak_wheel");
+        app_set_night(A, 1);
+        app_open(A, V_MENU); top(); run(900); shot("sak_home_night");
+        app_open(A, V_NOW); run(900); shot("sak_now_night");
+        app_open(A, V_LIBRARY); run(900); shot("sak_library_night");
+        app_set_night(A, 0);
+        printf("ok -> %s\n", out_dir);
+        return 0;
+    }
+    if (getenv("SHOTS_NAP")) {                         /* 10-22: Bubloo napping on the monitor, frame by frame */
+        char nm[64], msg[96];
+        app_set_skin(A, 1);
+        app_set_night(A, 0);
+        app_open(A, V_MENU);
+        top();
+        int found = 0;
+        for (int m = 0; m < 24 * 60 && found < 2; m += 2) {
+            plat_host_set_clock(m / 60, m % 60);
+            run(120);
+            app_pet_status(A, msg, sizeof msg);
+            if (!strstr(msg, "napping on top of the monitor")) continue;
+            run(4000);
+            for (int f = 0; f < 8; f++) { run(250); snprintf(nm, sizeof nm, "nap%d_%d", found, f); shot_raw(nm); }
+            printf("    %02d:%02d %s\n", m / 60, m % 60, msg);
+            found++;
+        }
+        printf("ok -> %s (%d)\n", out_dir, found);
+        return 0;
+    }
+    if (getenv("SHOTS_DIOMON")) {                      /* 10-22: Diorama's monitor (the cover on it) and its page, three songs */
+        char nm[64];
+        app_set_skin(A, 1);
+        plat_host_set_clock(10, 30);
+        for (int s = 0; s < 3; s++) {
+            if (s) { key(K_NEXT, 0); run(800); }
+            app_set_night(A, 0);
+            app_open(A, V_MENU);
+            top();
+            key(K_SCROLL, 1);                          /* the monitor picked */
+            run(2500);
+            snprintf(nm, sizeof nm, "mon_s%d_day", s); shot(nm);
+            app_open(A, V_NOW);
+            run(1200);
+            snprintf(nm, sizeof nm, "now_s%d_day", s); shot(nm);
+            if (s) continue;
+            app_set_night(A, 1);
+            app_open(A, V_MENU);
+            top();
+            key(K_SCROLL, -1);                         /* round to the Bluetooth board's last card */
+            run(1500);
+            shot("mon_s0_night");
+            app_open(A, V_NOW);
+            run(900);
+            shot("now_s0_night");
+        }
+        printf("ok -> %s\n", out_dir);
+        return 0;
+    }
     if (getenv("SHOTS_FIX")) {                         /* 10-15: Explore's lists, the sheet, Next at the end */
         char nm[64];
-        static const int SK[2] = { 0, 7 };
+        static const int SK[2] = { 0, 1 };
         run(1500);
         for (int i = 0; i < 2; i++) {
             app_set_skin(A, SK[i]);
@@ -170,13 +475,111 @@ int main(int argc, char **argv)
         printf("ok -> %s\n", out_dir);
         return 0;
     }
+    if (getenv("SHOTS_PEEK")) {                        /* 10-25: the Wheel previews on opening, playing or not; back resumes */
+        run(1500);
+        app_open(A, V_OST); top(); key(K_SCROLL, 6); key(K_PLAY, 0); top();
+        key(K_PLAY, 0); run(5000);
+        printf("-- playing a song, opening the Wheel\n");
+        app_open(A, V_WHEEL); run(1500); shot("peek_open");
+        printf("-- turning it two\n");
+        key(K_SCROLL, 1); key(K_SCROLL, 1); run(1500);
+        printf("-- back\n");
+        key(K_BACK, 0); run(1500);
+        return 0;
+    }
+    if (getenv("SHOTS_FRAMETIME")) {                   /* what a full frame costs, page by page (relative: the PC is far faster) */
+        static const struct { int skin, view; const char *name; } P[] = {
+            { 0, V_MENU, "Sakurai home" }, { 0, V_WHEEL, "Sakurai Wheel" }, { 1, V_MENU, "Diorama home" },
+            { 1, V_WHEEL, "Diorama Wheel" }, { 1, V_LIBRARY, "Diorama Library" }, { 1, V_GENRES, "Diorama Genres" },
+        };
+        run(1500);
+        plat_host_set_clock(16, 0);
+        for (int p = 0; p < (int)(sizeof P / sizeof P[0]); p++) {
+            app_set_skin(A, P[p].skin);
+            app_open(A, P[p].view); run(1500);
+            clock_t t0 = clock();
+            for (int i = 0; i < 200; i++) {
+                ui_ev e = { K_SCROLL, (i & 1) ? -1 : 1 };
+                app_event(A, e);
+                app_draw(A, &G);
+            }
+            printf("%-16s %.2f ms a frame\n", P[p].name, (clock() - t0) * 1000.0 / CLOCKS_PER_SEC / 200);
+        }
+        return 0;
+    }
+    if (getenv("SHOTS_LIBPC")) {                       /* 10-25: Diorama's Library (inside the case), each part picked */
+        char nm[64];
+        run(1500);
+        app_set_skin(A, 1);
+        app_set_night(A, 0);
+        plat_host_set_clock(16, 0);
+        app_open(A, V_LIBRARY); run(1500);
+        for (int k = 0; k < 6; k++) {
+            snprintf(nm, sizeof nm, "lib_%d", k); shot(nm);
+            key(K_SCROLL, 1); run(900);
+        }
+        key(K_SCROLL, 3); run(900);                    /* Soundtracks, at night, then picked: the camera moves in */
+        app_set_night(A, 1); run(900); shot("lib_night");
+        app_set_night(A, 0); key(K_PLAY, 0); run(200); shot("lib_zoom");
+        run(800); shot("lib_osts");
+        printf("ok -> %s\n", out_dir);
+        return 0;
+    }
+    if (getenv("SHOTS_QCTL")) {                        /* the Queue's Shuffle; Now playing's Repeat song (10-27, was the
+                                                          Queue's); the sheet's Dislike */
+        char nm[64];
+        run(1500);
+        app_open(A, V_OST); top(); key(K_SCROLL, 6); key(K_PLAY, 0); top();
+        key(K_PLAY, 0); run(2000);                     /* a soundtrack in album order */
+        for (int k = 0; k < 2; k++) {
+            app_set_skin(A, k);
+            app_open(A, V_QUEUE); run(700);
+            snprintf(nm, sizeof nm, "q_open_s%d", k); shot(nm);
+            top(); run(500);
+            snprintf(nm, sizeof nm, "q_shuffle_s%d", k); shot(nm);
+            key(K_PLAY, 0); run(600);
+            snprintf(nm, sizeof nm, "q_shuffled_s%d", k); shot(nm);
+            key(K_SCROLL, 2); key(K_MENU, 0); run(700);
+            snprintf(nm, sizeof nm, "q_sheet_s%d", k); shot(nm);
+            key(K_BACK, 0); run(300);
+            /* Now playing's menu: Repeat song is its third row */
+            app_open(A, V_NOW); run(500); key(K_MENU, 0); run(700);
+            key(K_SCROLL, 2); run(300);
+            snprintf(nm, sizeof nm, "now_sheet_s%d", k); shot(nm);
+            key(K_PLAY, 0); run(900);
+            snprintf(nm, sizeof nm, "now_repeat_s%d", k); shot(nm);
+            run(2000);
+            snprintf(nm, sizeof nm, "now_repeat_tag_s%d", k); shot(nm);
+            app_open(A, V_QUEUE); run(700);
+            snprintf(nm, sizeof nm, "q_on_repeat_s%d", k); shot(nm);
+            app_open(A, V_NOW); key(K_MENU, 0); run(700); key(K_SCROLL, 2); run(300);
+            snprintf(nm, sizeof nm, "now_sheet_on_s%d", k); shot(nm);
+            key(K_PLAY, 0); run(300);                  /* Stop repeating */
+        }
+        /* Repeat on: the song comes round again instead of the next ... */
+        app_open(A, V_NOW); key(K_MENU, 0); key(K_SCROLL, 2); key(K_PLAY, 0); run(300);
+        plat_play st0; plat_player(&st0);
+        run(st0.length_ms - st0.elapsed_ms + 3000);
+        plat_play st1; plat_player(&st1);
+        printf("repeat: %u -> %u (%u ms in)\n", (unsigned)st0.idx, (unsigned)st1.idx, (unsigned)st1.elapsed_ms);
+        /* ... until another song starts: Next moves on and Repeat is off for that one */
+        key(K_NEXT, 0); run(1500);
+        plat_play st2; plat_player(&st2);
+        run(st2.length_ms - st2.elapsed_ms + 3000);
+        plat_play st3; plat_player(&st3);
+        printf("next: %u -> %u, then %u (%s)\n", (unsigned)st1.idx, (unsigned)st2.idx, (unsigned)st3.idx,
+               st3.idx != st2.idx ? "repeat went off" : "STILL REPEATING");
+        snprintf(nm, sizeof nm, "now_after_next"); shot(nm);
+        printf("ok -> %s\n", out_dir);
+        return 0;
+    }
     if (getenv("SHOTS_KEYS")) {                        /* the shortcuts list and Menu on a queue song */
         char nm[64];
         run(1500);
         key(K_NEXT, 0); run(800);                       /* a queue of three: played, playing, to come */
         key(K_NEXT, 0); run(800);
-        static const int skins[] = { 0, 1, 7 };
-        for (int k = 0; k < 3; k++) {
+        static const int skins[] = { 0, 1 };
+        for (int k = 0; k < 2; k++) {
             app_set_skin(A, skins[k]);
             app_open(A, V_MENU); run(400);
             key(K_MENU_LONG, 0); run(900);
@@ -192,7 +595,7 @@ int main(int argc, char **argv)
     }
     if (getenv("SHOTS_RING")) {                        /* 10-18: Diorama's Library and Settings, round in a circle */
         char nm[64];
-        app_set_skin(A, 7);
+        app_set_skin(A, 1);
         app_set_night(A, 0);
         run(1500);
         app_open(A, V_LIBRARY); run(900);
@@ -212,7 +615,7 @@ int main(int argc, char **argv)
     }
     if (getenv("SHOTS_NOWP")) {                        /* 10-18: Diorama's monitor and Now playing, long titles */
         char nm[64];
-        app_set_skin(A, 7);
+        app_set_skin(A, 1);
         app_set_night(A, 0);
         run(1500);
         const char *ids = getenv("SHOTS_NOWP");        /* video ids, comma-separated */
@@ -233,7 +636,7 @@ int main(int argc, char **argv)
     }
     if (getenv("SHOTS_VIBE")) {                        /* 10-18: Diorama's wall in a calm, a middling, a driven song */
         char nm[64];
-        app_set_skin(A, 7);
+        app_set_skin(A, 1);
         app_set_night(A, 0);
         if (getenv("SHOTS_VIBE_DRAFT")) app_set_wall_style(A, atoi(getenv("SHOTS_VIBE_DRAFT")));
         if (getenv("SHOTS_PLAIN")) app_set_plain_scene(A, 1);
@@ -309,8 +712,8 @@ int main(int argc, char **argv)
         run(1500);
         key(K_NEXT, 0); run(800);
         key(K_NEXT, 0); run(800);
-        static const int skins[] = { 0, 1, 7 };
-        for (int k = 0; k < 3; k++) {
+        static const int skins[] = { 0, 1 };
+        for (int k = 0; k < 2; k++) {
             app_set_skin(A, skins[k]);
             app_open(A, V_QUEUE); run(700);
             key(K_MENU, 0); run(700);                  /* Menu on a song: Save queue at the foot */
@@ -341,8 +744,8 @@ int main(int argc, char **argv)
     if (getenv("SHOTS_GAMES")) {                       /* Library > Games: both games, played by script */
         char nm[64];
         run(2000);
-        static const int skins[] = { 0, 1, 7 };       /* Sakurai, Room, Diorama */
-        for (int k = 0; k < 3; k++) {
+        static const int skins[] = { 0, 1 };          /* Sakurai, Diorama */
+        for (int k = 0; k < 2; k++) {
             app_set_skin(A, skins[k]);
             app_open(A, V_MENU);
             run(400);
@@ -406,7 +809,7 @@ int main(int argc, char **argv)
     if (getenv("SHOTS_CLOCK")) {                       /* Diorama: inside the clock (the Wheel) */
         char nm[64];
         run(3000);
-        app_set_skin(A, 7);
+        app_set_skin(A, 1);
         plat_host_set_clock(16, 0);
         for (int pass = 0; pass < 3; pass++) {         /* dial by day, by night; the full wheel */
             app_set_night(A, pass == 1);
@@ -433,8 +836,8 @@ int main(int argc, char **argv)
     if (getenv("SHOTS_ORDER")) {                       /* the home's scroll path, item by item */
         char nm[64];
         run(2000);
-        static const int skins[] = { 0, 1, 7 };
-        for (int k = 0; k < 3; k++) {
+        static const int skins[] = { 0, 1 };
+        for (int k = 0; k < 2; k++) {
             app_set_skin(A, skins[k]);
             app_set_night(A, 0);
             app_open(A, V_MENU);
@@ -451,7 +854,7 @@ int main(int argc, char **argv)
     if (getenv("SHOTS_H2")) {                          /* Diorama: Settings, inside the H2 */
         char nm[64];
         run(3000);
-        app_set_skin(A, 7);
+        app_set_skin(A, 1);
         app_set_night(A, 0);
         plat_host_set_clock(16, 0);
         app_open(A, V_MENU); run(400);
@@ -468,7 +871,7 @@ int main(int argc, char **argv)
     if (getenv("SHOTS_DIOI")) {                        /* Diorama: every thing on the desk, opened */
         char nm[64];
         run(3000);
-        app_set_skin(A, 7);
+        app_set_skin(A, 1);
         app_set_night(A, 0);
         plat_host_set_clock(16, 0);
         for (int i = 0; i < 8; i++) {
@@ -487,7 +890,7 @@ int main(int argc, char **argv)
     if (getenv("SHOTS_DIOP")) {                        /* Diorama's pages, the camera between them */
         char nm[64];
         run(3000);
-        app_set_skin(A, 7);
+        app_set_skin(A, 1);
         app_set_night(A, 0);
         plat_host_set_clock(16, 0);
         app_open(A, V_MENU);
@@ -621,7 +1024,7 @@ int main(int argc, char **argv)
     if (getenv("SHOTS_DIOB")) {                        /* Bubloo on the case: the case's tag; the door's end vs. the home */
         char nm[64], msg[96];
         run(3000);
-        app_set_skin(A, 7);
+        app_set_skin(A, 1);
         app_set_night(A, 0);
         app_open(A, V_MENU);
         top();
@@ -686,7 +1089,7 @@ int main(int argc, char **argv)
     }
     if (getenv("SHOTS_RACK")) {                        /* 10-19: Diorama's Bluetooth board, left of the monitor */
         static const uint8_t kef[6] = { 0x04, 0x52, 0xc7, 0x77, 0x88, 0x99 };
-        app_set_skin(A, 7);
+        app_set_skin(A, 1);
         app_set_night(A, 0);
         run(1500);
         app_open(A, V_MENU);
@@ -729,9 +1132,9 @@ int main(int argc, char **argv)
         run(1600);
         plat_bt_connect(buds);
         run(2600);
-        static const int SK[4] = { 0, 7, 1, 2 };
+        static const int SK[2] = { 0, 1 };
         char nm[64];
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 2; i++) {
             app_set_skin(A, SK[i]);
             app_set_night(A, 0);
             app_open(A, V_MENU);
@@ -763,7 +1166,7 @@ int main(int argc, char **argv)
         static uint16_t from[LCD_W * LCD_H];
         char nm[64], msg[96];
         run(3000);
-        app_set_skin(A, 7);
+        app_set_skin(A, 1);
         app_set_night(A, 0);
         app_open(A, V_MENU);
         top();
@@ -827,92 +1230,6 @@ int main(int argc, char **argv)
         for (int i = 0; i <= 27; i++) {
             app_draw_off(A, &G, (uint32_t)i * 33, from, 0);
             snprintf(nm, sizeof nm, "d_off%02d", i); shot_raw(nm);
-        }
-        printf("ok -> %s\n", out_dir);
-        return 0;
-    }
-    if (getenv("SHOTS_ROOM")) {                        /* just Room: Bubloo, the door */
-        static uint16_t from[LCD_W * LCD_H];
-        char nm[64];
-        run(3000);
-        app_set_skin(A, 1);
-        app_open(A, V_MENU);
-        top();
-        key(K_SCROLL, 3);
-        run(900);
-        shot("r_home");
-        for (int i = 0; i < 12; i++) {                 /* him on his own, as the device draws him */
-            int r[4];
-            run(250);
-            app_draw(A, &G);
-            app_draw_hub(A, &G, r);
-            snprintf(nm, sizeof nm, "r_pet%02d", i); shot_raw(nm);
-        }
-        run(9000);                                     /* settled: no button for a while */
-        for (int i = 0; i < 150; i++) {                /* 12.5 s of him, for a GIF */
-            int r[4];
-            plat_host_advance(83);
-            app_tick(A, plat_ms());
-            app_draw_hub(A, &G, r);
-            snprintf(nm, sizeof nm, "r_idle%03d", i); shot_raw(nm);
-        }
-        key(K_SCROLL, -3);
-        run(900);
-        shot("r_home_wheel");
-        app_open(A, V_NOW);
-        run(900);
-        shot("r_now");
-        key(K_PLAY, 0);                                /* paused: he dozes, then sleeps */
-        run(20000);
-        shot("r_now_doze");
-        run(30000);
-        shot("r_now_asleep");
-        app_open(A, V_MENU);
-        run(2000);
-        shot("r_home_asleep");
-        for (int i = 0; i < 60; i++) {
-            int r[4];
-            plat_host_advance(83);
-            app_tick(A, plat_ms());
-            app_draw_hub(A, &G, r);
-            snprintf(nm, sizeof nm, "r_sleep%03d", i); shot_raw(nm);
-        }
-        app_set_night(A, 1);                           /* after dark */
-        app_open(A, V_MENU);
-        run(900);
-        shot("r_home_night");
-        app_open(A, V_QUEUE);
-        run(700);
-        shot("r_queue_night");
-        app_open(A, V_SETTINGS);
-        run(700);
-        shot("r_settings_night");
-        app_open(A, V_EXPLORE);
-        run(700);
-        shot("r_explore_night");
-        app_open(A, V_WHEEL);
-        run(900);
-        shot("r_wheel_night");
-        app_open(A, V_NOW);
-        run(700);
-        shot("r_now_night");
-        key(K_MENU, 0);
-        run(700);
-        shot("r_sheet_night");
-        key(K_BACK, 0);
-        app_set_night(A, 0);
-        for (int i = 0; i <= 48; i++) {
-            app_boot_draw(1, &G, (uint32_t)i * 33);
-            snprintf(nm, sizeof nm, "r_boot%02d", i); shot_raw(nm);
-        }
-        key(K_PLAY, 0);
-        app_open(A, V_MENU);
-        run(900);
-        app_draw(A, &G);
-        memcpy(from, fb, sizeof from);
-        for (int i = 0; i <= 27; i++) {
-            app_draw_off(A, &G, (uint32_t)i * 33, from, 0);
-            snprintf(nm, sizeof nm, "r_off%02d", i); shot_raw(nm);
         }
         printf("ok -> %s\n", out_dir);
         return 0;
@@ -1124,7 +1441,7 @@ int main(int argc, char **argv)
     shot("c_menu_bt");
 
     /* every theme: its home, a list, Library, Settings, a shelf page, the sheet (t<i>_*.png) */
-    for (int sk = 1; sk < 8; sk++) {
+    for (int sk = 1; sk < 2; sk++) {
         char nm[64];
         app_set_skin(A, sk);
         app_open(A, V_MENU);
@@ -1157,7 +1474,7 @@ int main(int argc, char **argv)
         key(K_BACK, 0);
     }
     /* each theme's power-on (no app needed) and power-off (from its home), as film strips */
-    for (int sk = 1; sk < 8; sk++) {
+    for (int sk = 1; sk < 2; sk++) {
         static uint16_t from[LCD_W * LCD_H];
         static const uint32_t TS[5] = { 200, 500, 800, 1100, 1600 }, TO[4] = { 60, 200, 450, 800 };
         char nm[64];

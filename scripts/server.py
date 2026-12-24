@@ -1182,6 +1182,7 @@ def franchises():
 # PLAYER_RADIO=0 brings the walk back; LOW_MEM keeps it. The H2's engine is unchanged.
 RADIO_MODE = os.environ.get("PLAYER_RADIO") != "0" and not LOW_MEM
 RADIO_WEIGHTS = ROOT / "data" / "radio_weights.json"   # eval_ytm.py radio --write
+SAME_RECORDINGS = ROOT / "data" / "same_recordings.csv"  # scripts/same_recordings.py
 COLLAB_CACHE = ROOT / "data" / "collab_model.pkl"      # rebuilt when its inputs change
 PLAYLIST_CACHE = ROOT / "data" / "playlist_cache"
 RADIO_REPLAY_GAP = 6 * 3600     # a song the player played this recently is not served again
@@ -1281,7 +1282,11 @@ def radio_ctx():
         sm = YTM_SYNC_STATE.stat().st_mtime
     except OSError:
         sm = None
-    key = (_RADIO["ckey"], id(E["X"]), end, len(events), _PREF["stamp"], wm, sm)
+    try:
+        rm = SAME_RECORDINGS.stat().st_mtime
+    except OSError:
+        rm = None
+    key = (_RADIO["ckey"], id(E["X"]), end, len(events), _PREF["stamp"], wm, sm, rm)
     if _RADIO["key"] != key:
         known = [(v, ts) for v, ts in events]
         known += [(r[0], r[1]) for r in db().execute(
@@ -1292,8 +1297,8 @@ def radio_ctx():
             cnt[v] += 1
             rec[v] = rec.get(v, 0.0) + 0.5 ** (max(0.0, ref - ts) / (30 * 86400))
         lib = {v for v in lib_ids() if v in E["id2i"]}
-        work = {r[0]: radio_engine.work_key(r[1], r[2])
-                for r in db().execute("SELECT video_id, title, artist FROM tracks")}
+        work = radio_engine.works(db().execute("SELECT video_id, title, artist FROM tracks").fetchall(),
+                                  radio_engine.load_same(SAME_RECORDINGS))
         artist, franchise = track_meta()["id2artist"], franchises()[0]
         _RADIO.update(key=key, ctx=radio_engine.Context(
             collab=C, X=E["X"], id2i=E["id2i"], ids=E["ids"], lib=lib, taste=taste,

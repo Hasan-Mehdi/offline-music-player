@@ -92,6 +92,7 @@ int pf_width(const pixfont *f, const char *s, int scale)
 int pf_text(gfx *g, const pixfont *f, int x, int y_base, const char *s, px16 col, int scale)
 {
     int x0 = x, top = y_base - f->base * scale;
+    if (g_ta) ta_text(g, s);
     for (; *s; s++) {
         int c = (unsigned char)*s;
         if (c < 32 || c > 126) c = '?';
@@ -102,6 +103,10 @@ int pf_text(gfx *g, const pixfont *f, int x, int y_base, const char *s, px16 col
             for (int y = 0; y < f->h; y++)
                 for (int xx = 0; xx < w; xx++)
                     if (d[y * rb + xx / 8] & (0x80 >> (xx % 8))) {
+                        if (g_ta) {
+                            ta_ink(g, x + scale * xx, top + scale * y);
+                            if (scale == 2) ta_ink(g, x + 2 * xx + 1, top + 2 * y + 1);
+                        }
                         if (scale == 2) {
                             put(g, x + 2 * xx, top + 2 * y, col);
                             put(g, x + 2 * xx + 1, top + 2 * y, col);
@@ -118,6 +123,7 @@ int pf_text(gfx *g, const pixfont *f, int x, int y_base, const char *s, px16 col
                     if (!a || px < g->cx0 || px >= g->cx1) continue;
                     px16 *p = g->px + py * g->stride + px;
                     *p = blend565(*p, col, a + (a >> 7));
+                    if (a >= 128 && g_ta) ta_ink(g, px, py);
                 }
             }
         }
@@ -279,6 +285,15 @@ void ck_sym(gfx *g, int kind, int cx, int cy, int s, px16 fg, px16 bg, px16 acc,
     int n = (s + 1) / 2;
     if (n < 4) n = 4;
     if (n > 64) n = 64;
+    if (g_ta) ta_snap(g, cx - n - 8, cy - n - 8, 2 * n + 16, 2 * n + 16);
+    if (kind == SYM_REPEAT && n <= 10) {          /* drawn small its two arrows run together: by hand */
+        static const char *const R[7] = { "....#..", "######.", "#...#..", "#.....#", "..#...#", ".######", "..#...." };
+        for (int y = 0; y < 7; y++)
+            for (int x = 0; x < 7; x++)
+                if (R[y][x] == '#') put2(g, cx / 2 - 3 + x, cy / 2 - 3 + y, fg);
+        if (g_ta) ta_shape(g, cx - n - 8, cy - n - 8, 2 * n + 16, 2 * n + 16, "<symbol>");
+        return;
+    }
     gfx t;
     g_init(&t, symbuf, n, n, n);
     g_fill(&t, 0, 0, n, n, bg);
@@ -291,6 +306,7 @@ void ck_sym(gfx *g, int kind, int cx, int cy, int s, px16 fg, px16 bg, px16 acc,
             if (dbg <= dfg && dbg <= dac) continue;
             put2(g, a0 + x, b0 + y, dac < dfg ? acc : fg);
         }
+    if (g_ta) ta_shape(g, cx - n - 8, cy - n - 8, 2 * n + 16, 2 * n + 16, "<symbol>");
 }
 
 void ck_pointer(gfx *g, int x, int y, uint32_t t, px16 outline, px16 fill)

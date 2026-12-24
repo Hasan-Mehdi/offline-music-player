@@ -178,6 +178,27 @@ def test_one_version_of_a_song_per_sitting():
     assert q == ["t2", "t4"]                                          # not t2's twin next
 
 
+def test_reuploads_under_other_names_are_one_song(tmp_path):
+    # 10-27: a Signs radio played Big GZ's, Vxlious's and Sayn's "My Mind" and Chris Steez's
+    # "Broken Mind", one song re-uploaded under each guest rapper's name
+    tracks = [("m0", "My Mind", "Vxlious"), ("m1", "My Mind (feat. Vxlious)", "Big GZ"),
+              ("m2", "Broken Mind (feat. Vxlious)", "Chris Steez"), ("s", "Signs", "Vxlious"),
+              ("i", "My Mind (Instrumental)", "Vxlious"), ("x", None, None)]
+    f = tmp_path / "same.csv"
+    f.write_text("a,b,muq,cover_short,cover_long,lag_s\n"
+                 "m0,m1,0.96,0.65,0.62,0.0\n"
+                 "m1,m2,0.94,0.69,0.58,0.0\n"
+                 "m0,s,0.95,0.30,0.29,0.0\n"           # same artist and beat, another song
+                 "x,y,0.99,0.90,0.10,0.0\n", encoding="utf-8")   # y sits inside x's compilation
+    same = RD.load_same(f)
+    assert same == [("m0", "m1"), ("m1", "m2")]
+    w = RD.works(tracks, same)
+    assert w["m0"] == w["m1"] == w["m2"] == w["i"]                  # the instrumental by name
+    assert w["s"] != w["m0"] and "x" not in w
+    assert RD.load_same(tmp_path / "missing.csv") == []
+    assert RD.works(tracks) == {v: RD.work_key(t, a) for v, t, a in tracks if t}
+
+
 def test_streak_counts_the_last_songs_turned_down_in_a_row():
     assert RD.streak(["a", "b", "c", "d"], {"b", "c", "d"}) == 3
     assert RD.streak(["a", "b", "c", "d"], {"a", "b", "c"}) == 0      # you kept the last

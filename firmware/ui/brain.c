@@ -339,6 +339,27 @@ int brain_history(uint32_t *out, int cap)
     return n;
 }
 
+int brain_history_days(uint32_t *out, uint32_t *when, uint16_t *that_day, int cap)
+{
+    int n = 0;
+    for (int i = n_plays - 1; i >= 0; i--) {
+        if (plays[i].event != OMP_EV_PLAY) continue;
+        uint32_t t = plays[i].ts > 0 ? (uint32_t)plays[i].ts : 0;
+        int j = 0;
+        while (j < n && out[j] != plays[i].idx) j++;
+        if (j < n) {                               /* an earlier play of one listed: the same day? */
+            if (t / 86400 == when[j] / 86400 && that_day[j] < 65535) that_day[j]++;
+            continue;
+        }
+        if (n == cap) break;
+        out[n] = plays[i].idx;
+        when[n] = t;
+        that_day[n] = 1;
+        n++;
+    }
+    return n;
+}
+
 int brain_disliked(uint32_t idx)
 {
     for (int i = n_plays - 1; i >= 0; i--)
