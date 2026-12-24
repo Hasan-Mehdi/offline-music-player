@@ -17,18 +17,18 @@ firmware on a $124 HiFi Walker H2.
 
 ## How it picks the next song
 
-![Score bars for five candidate songs](docs/media/pick.jpg)
+![Score bars for five candidate songs](docs/media/pick.gif)
 
 - **Fingerprints.** MuQ-MuLan listens to every song and returns 512 numbers. Songs that sound alike get similar numbers.
 - **Shortlist, then score.** The few hundred songs closest to what's playing are scored on sound, taste, recent plays and artist repeats. About 1 pick in 5 explores on purpose.
 - **Taste** comes from my YouTube Music history, not just plays inside the app.
 - **Engine v3 (Oct 2026)** took out a direction every fingerprint shared. On 410 songs I found after late July, picking the liked one over a random song went from **54% to 67%**. Measurements: [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md).
 
-![Song fingerprints, sorted: a similar song follows the same shape](docs/media/fingerprint.jpg)
+![Song fingerprints, sorted: a similar song follows the same shape](docs/media/fingerprint.gif)
 
 ## The player: HiFi Walker H2
 
-<img src="docs/h2/boot/boot.gif" width="320" alt="Coda's boot animation, rendered by the device code"> <img src="docs/media/inside.jpg" width="480" alt="The H2 taken apart">
+<img src="docs/h2/boot/boot.gif" width="320" alt="Coda's boot animation, rendered by the device code"> <img src="docs/media/inside.gif" width="480" alt="The H2 taken apart">
 
 - **Why this one:** pocket-sized, real buttons and a scroll wheel, and it runs [Rockbox](https://www.rockbox.org), open-source player firmware. It's about the only player still being made that Rockbox supports.
 - **Inside:** Ingenic X1000 (1 GHz, 32 MB of memory), ES9018K2M audio chip, CYW4343W Bluetooth chip, 1300 mAh battery, microSD.
@@ -36,7 +36,7 @@ firmware on a $124 HiFi Walker H2.
 
 ## Rewritten in C
 
-![Coda's three layers](docs/media/layers.jpg)
+![Coda's three layers](docs/media/layers.gif)
 
 - The web version needs a browser and Python. The H2 has neither, so Coda was rewritten in C ([`firmware/`](firmware)).
 - **Layers:** the brain ([`firmware/core`](firmware/core)), the UI ([`firmware/ui`](firmware/ui)), and a thin hardware layer ([`firmware/plat`](firmware/plat)) with two versions. One runs on Rockbox. The other renders every screen to a PNG on the PC ([`docs/h2/c`](docs/h2/c)).
@@ -45,7 +45,7 @@ firmware on a $124 HiFi Walker H2.
 
 ## Coda OS
 
-![Rockbox's layers with Coda in place of the menus](docs/media/coda-os.jpg)
+![Rockbox's layers with Coda in place of the menus](docs/media/coda-os.gif)
 
 - My own Rockbox build with Coda compiled in. It boots straight into Coda and has 8 MB instead of 2.
 - Rockbox's drivers, codecs, playback and battery charging stay as they are. Its menus are hidden behind **Menu + Back**.
@@ -60,7 +60,7 @@ firmware on a $124 HiFi Walker H2.
 
 ## Bluetooth (not confirmed on the hardware yet)
 
-![Three of the Bluetooth bugs](docs/media/bluetooth.jpg)
+![Three of the Bluetooth bugs](docs/media/bluetooth.gif)
 
 - Rockbox has no Bluetooth for the H2. This build starts from Skye Green's unmerged port and fixes about a dozen bugs in it ([`firmware/rockbox/bt/patches`](firmware/rockbox/bt/patches), [`docs/h2/BLUETOOTH.md`](docs/h2/BLUETOOTH.md)).
 - First real test: pairing and connecting worked, but there was no sound. The Bluetooth volume was never set, so every sample was multiplied by zero. That's fixed and waiting on a retest.
