@@ -4,7 +4,8 @@ A 5:52 explainer, narrated as on-screen text in Hasan's words (`SCRIPT.md`). It 
 Coda picks songs, why the H2, what's inside it, the rewrite in C, Coda OS, the themes,
 Bluetooth, and what's next.
 
-- `coda_film.mp4`: 1080p30 with the soundtrack. A copy for GitHub is at `docs/media/how-coda-works.mp4`.
+- `coda_film.mp4`: 1080p30 with the soundtrack. The copy at
+  `docs/media/how-coda-works.mp4` is a later cut (2026-10-30, 7:26) than the script and source here.
 - `coda_film.html`: standalone (~17 MB, everything inlined). Double-click it, then press Play.
   Space pauses, `[` and `]` step between chapters, and `m` mutes.
 

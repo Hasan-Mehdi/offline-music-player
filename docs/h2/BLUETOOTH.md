@@ -1,6 +1,8 @@
 # Bluetooth headphones on Coda OS (H2)
 
-**Status (2026-10-11): on the real H2, it pairs and connects; sound after the fix is not yet confirmed.**
+**Status: it works on the real H2, with Galaxy Buds3 Pro and in a car.** Sound, shared volume, the
+earbuds' battery and the song on the car's display are all confirmed on the hardware. The notes below
+are in the order it was built.
 Build: `firmware/rockbox/out/coda-os-bt.zip`, installed on the card.
 
 - **First hardware test (Galaxy Buds3 Pro).** The chip came up in 3.6 s (139 firmware patch
@@ -8,10 +10,10 @@ Build: `firmware/rockbox/out/coda-os-bt.zip`, installed on the card.
   ran SBC at 44.1 kHz, bitpool 52. But there was **no sound**: the H2's ES9018K2M volume
   path never set the software volume the Bluetooth sink uses, so it sent silence. The
   simulator's audio driver does set it, which is why the simulator didn't catch it. Fixed
-  in patch 0015 and installed; waiting for the retest. Logs are in
+  in patch 0015, and there has been sound since. Logs are in
   `data/h2_device/2026-10-11_bt_test1/`.
 - The 48 kHz preference reaches Bluedroid after the codec is already configured, so the link
-  stays at 44.1 kHz. That's harmless (Rockbox resamples).
+  stayed at 44.1 kHz. That was harmless (Rockbox resamples), and patch 0021 moved it to 48 kHz.
 
 ## Where the "semi support" came from
 
@@ -321,7 +323,8 @@ SRC=~/rockbox-bt bash firmware/rockbox/os/build_os.sh sim               # build-
   no link. Measured: 1,153,920 bytes in 6,010 ms (exactly the 48 kHz rate), real samples
   at the expected level, playback advanced 6.0 s, then back on wired and paused.
 - What only the device can prove: the UART driver, the chip's firmware load, the radio
-  link, SBC streaming to real headphones, and AVRCP. The first four came up on the device
-  on the first try; actual sound and the headphone buttons are still waiting on the retest.
+  link, SBC streaming to real headphones, and AVRCP. Sound, shared
+  volume and the song on a car's display have since been confirmed too; the headphones' play / pause
+  buttons are the one part no log shows in use.
 - Gotcha: Rockbox's makefiles keep their source list in `SRC`, so `build_os.sh` runs
   `env -u SRC make`. An exported `SRC=~/rockbox-bt` otherwise ended up on the link line.
