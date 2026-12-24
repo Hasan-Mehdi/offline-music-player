@@ -1,5 +1,4 @@
 # Collection toolchain (data acquisition phase)
-yt-dlp          # download audio from YouTube Music
 ytmusicapi      # clean metadata, song radios, library, history
 mutagen         # read/write audio tags
 

@@ -3,7 +3,7 @@
 "so many soundtracks are all just Sonic; we're lacking Pokémon and Zelda": the groups the
 heuristic made from song titles ("title", "Menu", "Credits", one Sonic zone by five
 artists...) go, real games get their series, duplicate names merge, and the soundtracks
-downloaded whole from YouTube playlists (scripts/harvest_ost_playlists.py) come in under
+kept whole come in under
 Pokémon, The Legend of Zelda and Need for Madness. A backup of the catalog is kept.
 
   .venv\\Scripts\\python scripts\\curate_osts_2026_10_15.py
@@ -94,7 +94,7 @@ KEEP = {   # group key -> (canonical, franchise)
     "the consouls": ("The Consouls", ""), "skeleton boomerang": ("Skeleton Boomerang", ""),
     "artificial fear": ("Artificial Fear", ""), "unitres dreams": ("UNITRES Dreams", ""),
     "deconstructed": ("Deconstructed", ""),
-    # the soundtracks downloaded whole (scripts/harvest_ost_playlists.py)
+    # the soundtracks kept whole
     "pokémon legends: arceus": ("Pokémon Legends: Arceus", "Pokémon"),
     "pokémon colosseum": ("Pokémon Colosseum", "Pokémon"),
     "pokémon black & white": ("Pokémon Black & White", "Pokémon"),

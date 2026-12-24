@@ -196,7 +196,7 @@ PRIORITY_CSV = ROOT / "data" / "ost_playlists.csv"
 
 
 def priority_ids():
-    """The soundtracks downloaded whole for the card (scripts/harvest_ost_playlists.py):
+    """The soundtracks kept whole on the card (data/ost_playlists.csv):
     every song of each, in album order, taken straight after your own listening so a game
     comes complete or not at all (the user, 2026-10-15: lacking Pokémon and Zelda)."""
     if not PRIORITY_CSV.exists():

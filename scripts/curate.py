@@ -5,7 +5,7 @@ Ranks by CURATED_FREQ = how many genuine curated/diverse playlists a track appea
 (OST / single-artist dumps are ignored), so the queue is real human cross-taste
 discovery, not OST-completion. Then: drop owned, version-preserving dedupe, artist cap.
 
-Output: data/download_queue.csv  ->  download_tracks.py --input data/download_queue.csv
+Output: data/download_queue.csv
 """
 from __future__ import annotations
 

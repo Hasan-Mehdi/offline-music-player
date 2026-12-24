@@ -96,17 +96,11 @@ The library lives outside the repo (`D:\OfflineMusic`). `auth/`, `data/`, `music
 are gitignored: they hold credentials, personal data and clones.
 
 <details>
-<summary><b>All scripts</b></summary>
+<summary><b>Scripts</b></summary>
 
-**Collection** (yt-dlp / ytmusicapi)
+**Listening history and loudness**
 - `parse_takeout_history.py`: Takeout watch-history → frequency/recency-weighted seeds
 - `merge_takeout.py`: folds a new Takeout export into the cumulative history (Google only exports ~7 months, so always merge)
-- `setup_auth.py`: YT Music browser auth (cookie → `auth/browser.json`)
-- `harvest_radios.py`: drains song radios → co-occurrence-ranked candidates
-- `harvest_playlists.py`: mines public playlists your songs appear in, ranked by `curated_freq`
-- `build_queue.py`: merges radio and playlist candidates → `data/unified_candidates.csv`
-- `curate.py`: version-preserving dedupe + artist caps + genre caps → `data/download_queue.csv`
-- `download_tracks.py`: download + clean tags + search fallback; resumable, 403/429 backoff
 - `scan_loudness.py`: EBU R128 scan → `R128_TRACK_GAIN` tags (the player normalizes to −14 LUFS, attenuate-only)
 
 **Curation / labeling**
@@ -115,13 +109,13 @@ are gitignored: they hold credentials, personal data and clones.
 
 **Algorithm / analysis**
 - `muq_run.py`: incremental MuQ-MuLan embedding (GPU) → `data/muq_embeddings.npz`
-- `build_salience_index.py` / `deep_salience.py` / `hum_search.py`: hum-to-search v2 (polyphonic melody salience + GPU local alignment, `POST /api/hum`); re-run the build after downloads, it only indexes new tracks
+- `build_salience_index.py` / `deep_salience.py` / `hum_search.py`: hum-to-search v2 (polyphonic melody salience + GPU local alignment, `POST /api/hum`); re-run the build after adding songs, it only indexes new tracks
 - `build_melody_index.py` / `melody_match.py` / `eval_hum.py`: hum-to-search v1 (CREPE + DTW), the fallback when there's no salience index or no GPU
 - `eval_methods.py`: collaborative method benchmark (recall@K, MRR, nDCG)
 - `eval_autoplay.py`: autoplay measurement (`sim`, `replay`, `taste` holdout)
 - `autoplay.py`: hybrid autoplay from the command line (`--text "mood"` or `--seed-contains "track"`)
 - `genre_map.py` / `vgm_space.py`: genre map and VGM sub-space → `viz/`
-- `tune_autoplay.py`, `visualize.py`, `make_playlists.py`, `dl_bench.py`, `analyze_playlists.py`
+- `tune_autoplay.py`, `visualize.py`, `make_playlists.py`, `analyze_playlists.py`
 
 **Device**
 - `export_h2.py`: picks the songs for the card, copies them with small covers and loudness tags, writes the device pack

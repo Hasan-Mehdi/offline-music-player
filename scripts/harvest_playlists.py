@@ -6,7 +6,7 @@ Since YouTube has no "which playlists contain video X" lookup, we reconstruct it
   -> fetch each candidate playlist -> VERIFY the seed is actually in it
   -> collect the whole playlist's tracks.
 Tracks are ranked by playlist_freq (how many of your verified playlists they appear in)
-= the human-curation co-occurrence signal. Output feeds download_tracks.py.
+= the human-curation co-occurrence signal.
 
 Resumable: per-seed results cached under data/playlist_cache/.
 Auth: auth/browser.json (ytmusicapi). Be gentle (--sleep) — the API rate-limits too.

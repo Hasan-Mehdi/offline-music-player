@@ -4,11 +4,9 @@ released, not fan arrangements (those already come in via the playlist/radio har
 
 For each game below it searches YT Music albums, keeps albums whose title looks like the
 official soundtrack of that game, and pulls every track (videoId + clean title/artist +
-duration). Output -> data/game_ost_candidates.csv, ready to merge into the queue or feed
-straight to the downloader:
+duration). Output -> data/game_ost_candidates.csv, ready to merge into the queue:
 
     .venv\\Scripts\\python scripts/harvest_game_osts.py
-    powershell -File scripts\\download.ps1 -InputCsv data\\game_ost_candidates.csv
 
 Tracks shorter than --min-duration (default 30s) are dropped here too, matching the
 global cutoff. Already-downloaded ids (data/downloaded.txt) are skipped.
@@ -133,8 +131,6 @@ def main(argv):
         w.writeheader()
         w.writerows(rows)
     print(f"\nWrote {len(rows)} official-OST tracks -> {args.out}")
-    print("Merge into the queue, or download directly:")
-    print(f"  powershell -File scripts\\download.ps1 -InputCsv {args.out}")
     return 0
 
 

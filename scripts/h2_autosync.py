@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-r"""Keep the H2's card up to date on its own: whatever has been downloaded gets ready for
+r"""Keep the H2's card up to date on its own: whatever is new in the library gets ready for
 the card in the background (tags, loudness, the index, MuQ, analysis), and the moment the
 card is in the reader it's synced (scripts/export_h2.py), then ejected -- plug it in, wait
-for "Card updated", take it out. Stays running until the soundtrack downloads are done and
-the card has had everything, then exits.
+for "Card updated", take it out. Stays running until the card has had everything, then exits.
 
   .venv\Scripts\python scripts\h2_autosync.py              # run (detached: see below)
   .venv\Scripts\python scripts\h2_autosync.py --prepare    # just the preparation, once
@@ -31,8 +30,6 @@ LIB = Path(r"D:\OfflineMusic")
 DB = ROOT / "data" / "library.db"
 STATE = ROOT / "data" / "h2_autosync.json"
 LOG = ROOT / "data" / "logs" / "h2_autosync.log"
-OST_CSV = ROOT / "data" / "ost_playlists.csv"
-PREPARE_EVERY = 30 * 60          # while downloads run, get new songs ready this often
 COLOSSEUM_NEW = "Pokémon Colosseum"
 COLOSSEUM_OLD = "Pokémon Colosseum (OST)"     # the chapter-cut rip it replaces
 
@@ -131,8 +128,6 @@ def prepare(st):
         time.sleep(120)
     files = n_files()
     log(f"prepare: {files} files in the library folder")
-    if OST_CSV.exists():
-        run([PY, "scripts/harvest_ost_playlists.py", "--retag", str(LIB)])
     run([PY, "scripts/scan_loudness.py"])
     run([PY, "scripts/build_library_db.py"])
     colosseum_swap()
@@ -232,10 +227,9 @@ def main():
     log("autosync: started")
     card_seen = None
     while True:
-        downloading = running("download_tracks.py")
         files = n_files()
         stale = files != st.get("prepared_files")
-        if stale and (not downloading or time.time() - st.get("prepared_at", 0) > PREPARE_EVERY):
+        if stale:
             prepare(st)
             continue
         card = find_card()
@@ -256,8 +250,8 @@ def main():
             continue
         if fresh and not todo:
             popup("The H2 card already has everything that is ready so far - nothing to do.")
-        if not downloading and not stale and st.get("synced_sig") == st.get("prepared_sig"):
-            log("autosync: everything downloaded is on the card; done")
+        if not stale and st.get("synced_sig") == st.get("prepared_sig"):
+            log("autosync: everything in the library is on the card; done")
             return
         time.sleep(60)
 

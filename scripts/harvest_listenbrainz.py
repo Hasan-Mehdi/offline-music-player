@@ -8,8 +8,7 @@ cross-user collaborative filtering. Two jobs in one resumable script:
 2. RECS: pull back the generated recommendations (Weekly Exploration playlist +
    raw CF recording recs), drop everything you already own or queued, resolve
    the rest to YouTube video ids via ytmusicapi, and write
-   data/listenbrainz_candidates.csv in the download-queue column format
-   (download.ps1 -InputCsv data\listenbrainz_candidates.csv).
+   data/listenbrainz_candidates.csv in the queue's column format.
 
 Setup (one time): create an account at https://listenbrainz.org, copy the user
 token from Settings, then either set LISTENBRAINZ_TOKEN or write it to
@@ -412,7 +411,6 @@ def main(argv: list[str]) -> int:
                         "url": f"https://music.youtube.com/watch?v={c['video_id']}",
                         "lb_source": c["source"], "lb_score": c["score"], "match": c["match"]})
     print(f"wrote {len(done)} candidates to {args.out}")
-    print(f"download with:  scripts\\download.ps1 -InputCsv {args.out.relative_to(ROOT)}")
     return 0
 
 

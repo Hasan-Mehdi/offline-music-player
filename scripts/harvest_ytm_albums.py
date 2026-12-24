@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
-"""Whole soundtracks that ARE on YouTube Music as albums -> a download list, one album each.
+"""Whole soundtracks that ARE on YouTube Music as albums -> a track list, one album each.
 
-harvest_ost_playlists.py covers games whose official music isn't on YouTube Music (fan rips
-on plain YouTube). Some are there properly -- Death Stranding's scores and song albums come
-from Sony / the artists -- so this reads the albums themselves (no cookies needed), gives
+Some games' music is there properly -- Death Stranding's scores and song albums come from
+Sony / the artists -- so this reads the albums themselves (no sign-in needed), gives
 each the album name the H2's Soundtracks list shows and the track numbers, and writes the
 same columns as data/ost_playlists.csv. A track YouTube Music lists without a video (not
 playable here) is looked up by artist + title among its songs.
 
   .venv\\Scripts\\python scripts\\harvest_ytm_albums.py                 # -> data/ost_ytm_albums.csv
-  powershell -File scripts\\download.ps1 -InputCsv data\\ost_ytm_albums.csv -Cookies auth\\yt_cookies.txt
   .venv\\Scripts\\python scripts\\harvest_ytm_albums.py --append      # the rows onto ost_playlists.csv
-        # (the card export puts those albums first, whole; autosync retags from it)
+        # (the card export puts those albums first, whole)
 """
 import argparse
 import csv
