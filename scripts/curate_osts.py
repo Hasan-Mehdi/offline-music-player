@@ -2,7 +2,7 @@
 """Dump the raw OST groups (name, count, sample tracks) to data/ost_groups_raw.json so an
 LLM pass can flag nonsense groups and hand back clean canonical names in data/ost_catalog.json
 (consumed by server._ost_index: it drops keep=false groups, renames to canonical, and merges
-groups that share a canonical name). Re-run after big download batches shift the groupings.
+groups that share a canonical name). Re-run when many new songs shift the groupings.
 
 Run:  PYTHONPATH=scripts .venv\\Scripts\\python scripts\\curate_osts.py
 """

@@ -8,7 +8,7 @@ column, or one id per line). For each track:
   * records the full original row in data/purged_rows.jsonl (this is the undo log)
 
 Deliberately KEPT: the plays log (history stays meaningful) and the id in
-downloaded.txt (so the downloader never re-fetches purged tracks). The MuQ NPZ and
+downloaded.txt (so purged tracks do not come back). The MuQ NPZ and
 neighbors for remaining tracks are untouched — the server gates everything through
 library.db, and embeddings get rebuilt by the normal pipeline anyway.
 

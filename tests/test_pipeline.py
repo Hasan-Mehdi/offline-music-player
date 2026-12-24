@@ -62,5 +62,5 @@ def test_candidates_cooccurrence_sorted():
     if not p.exists():
         pytest.skip("no candidates.csv yet")
     co = [int(r["co_occurrence"]) for r in csv.DictReader(open(p, encoding="utf-8-sig"))]
-    assert co == sorted(co, reverse=True)        # harvester writes ranked output
+    assert co == sorted(co, reverse=True)        # written in ranked order
     assert co[0] >= 1

@@ -15,7 +15,7 @@ keeps the history cumulative instead:
      seed_tracks.csv whose listens are not in any archived export are carried over
      unchanged (history older than every export we still hold);
   4. data/takeout_missing.csv lists every listened track that is not in the library and
-     not in the download archive, best-first — the download-queue view of the history;
+     not in data/downloaded.txt, best-first;
   5. data/listens.csv is the deduped event log itself (video_id, UTC time, oldest first):
      the per-listen view the player's "Listen again" / "Recommended" shelves read.
 

@@ -8,7 +8,7 @@ Writes two artifacts consumed by server.py when PLAYER_LOW_MEM=1:
   2. data/muq_fp16.npz — the same embeddings, L2-normalized, stored float16
      (half the RAM; only candidate rows are ever dotted, so precision is plenty).
 
-Rerun after muq_run.py adds embeddings for new downloads.
+Rerun after muq_run.py adds embeddings for new songs.
 
 Run:  .venv\\Scripts\\python scripts\\build_neighbors.py [--k 120]
 """

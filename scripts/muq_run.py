@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Incrementally embed the downloaded library with MuQ-MuLan (GPU) into
+"""Incrementally embed the library with MuQ-MuLan (GPU) into
 data/muq_embeddings.npz. Re-running only embeds tracks not already cached, so it's
-cheap to keep current as downloads continue. Prints artist-coherence@5 at the end.
+cheap to keep current as the library grows. Prints artist-coherence@5 at the end.
 
 Usage: python scripts/muq_run.py [LIMIT]
 """

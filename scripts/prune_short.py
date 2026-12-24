@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Remove already-downloaded tracks shorter than --min-duration seconds (jingles, SFX,
+"""Remove tracks shorter than --min-duration seconds (jingles, SFX,
 stingers, broken stubs). Dry-run by default — pass --apply to actually delete.
 
 Reads Opus duration straight from the file header via mutagen (fast, no ffprobe). Skips
-files modified in the last 2 minutes so it never races an in-progress download. Deleted
-ids stay in the download archive (data/downloaded.txt) on purpose, so they are NOT
-re-fetched on the next run (the downloader's --min-duration filter would reject them
-anyway). Also drops the rows from data/library.db if present.
+files modified in the last 2 minutes in case one is still being written. Deleted
+ids stay in data/downloaded.txt on purpose, so they do not come back.
+Also drops the rows from data/library.db if present.
 
 Usage:
     .venv\\Scripts\\python scripts/prune_short.py                     # dry-run report

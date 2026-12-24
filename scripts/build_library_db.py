@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Index the downloaded Opus library into SQLite (+ FTS5) for the player UI.
+"""Index the Opus library into SQLite (+ FTS5) for the player UI.
 
 Scans the library dir, reads tags via mutagen, and writes data/library.db with:
   - tracks(video_id PK, path, title, artist, album, albumartist, genre, year,
@@ -7,7 +7,7 @@ Scans the library dir, reads tags via mutagen, and writes data/library.db with:
   - tracks_fts  (FTS5: title/artist/album/genre)  -> fast full-library search
   - aggregate views the API uses for Albums/Artists/Genres browse.
 
-Idempotent: re-run any time to pick up newly-downloaded tracks (INSERT OR REPLACE).
+Idempotent: re-run any time to pick up new tracks (INSERT OR REPLACE).
 Keyed by the 11-char YouTube id parsed from the filename, so it lines up with
 muq_embeddings.npz / clusters.csv / vgm.csv.
 """

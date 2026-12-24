@@ -10,7 +10,7 @@ the player, not baked into the files, so analysis pipelines (MuQ, melody index)
 keep seeing bit-identical audio.
 
 Resumable: files that already carry the tag are skipped, so it's safe to Ctrl-C
-and re-run, and cheap to re-run after every download batch. After a scan,
+and re-run, and cheap to re-run when songs are added. After a scan,
 re-run build_library_db.py to pull the tags into library.db.
 
 Run:  .venv\Scripts\python scripts\scan_loudness.py            # full library

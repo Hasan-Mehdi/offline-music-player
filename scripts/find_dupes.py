@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Duplicate-rip finder — same recording, different YouTube upload. READ-ONLY.
 
-The library was harvested from YouTube, so the same recording often exists two or
-three times under different video_ids (different channel, different "artist"
+The same recording often exists two or three times in the library under different
+video_ids (different channel, different "artist"
 string, sometimes a slightly different title). There is no acoustic fingerprint
 here, but there IS a 2.3M-row table of precomputed MuQ cosine neighbors, and two
 rips of one master sit at cosine ~0.99+ of each other — far above where distinct

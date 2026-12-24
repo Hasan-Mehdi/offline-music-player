@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Classify the verified public playlists we harvested as OST/single-source dumps vs
+"""Classify the public playlists in data/playlist_cache as OST/single-source dumps vs
 genuine curated/diverse mixes. Tell = artist diversity within the playlist
 (an OST or one-artist discography is dominated by a single artist; a real "favourites"
 mix has many). Reads data/playlist_cache/*.json.

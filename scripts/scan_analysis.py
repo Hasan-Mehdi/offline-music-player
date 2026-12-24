@@ -16,7 +16,7 @@ witness as the whole file and ~3x cheaper); RMS, energy and the silence bounds a
 over the FULL decode, since hook/lead/tail are positions in the real track.
 
 Resumable: video_ids already in `analysis` are skipped, so it's safe to Ctrl-C, and cheap
-to re-run after a download batch. Writes commit in batches with busy_timeout set, so a
+to re-run when songs are added. Writes commit in batches with busy_timeout set, so a
 running server or a parallel scanner holding the db just delays us instead of erroring.
 
 Run:  .venv\Scripts\python scripts\scan_analysis.py --limit 300      # sample

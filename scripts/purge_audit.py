@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Purge audit — find harvest contamination in the library. READ-ONLY.
+"""Purge audit — find songs in the library that do not fit the listener's taste. READ-ONLY.
 
-The harvest waves (radio/playlist neighbors-of-neighbors) pulled in tracks the
+Some tracks in the library are ones the
 listener never wanted (sertanejo, reggaeton, ...). Flagging works in MuQ space:
 
   flag a track iff NONE of its 50 nearest library neighbors is a WANTED track
@@ -16,9 +16,7 @@ computed for ordering and context.
 WANTED = trusted signals only:
   * data/seed_tracks.csv — the YT Music watch-history import (real listens)
   * plays log            — completes, likes, and >=2x replays
-data/library_seeds.csv is deliberately NOT used: it was auto-sampled from the
-library (not hand-approved) and contains contamination itself — a Gino & Geno
-track in it seeded the whole sertanejo harvest neighborhood.
+Nothing sampled from the library itself is used: that would contain contamination too.
 
 Grouping is by artist (channel): contamination arrives in artist-shaped chunks,
 so review happens at the artist level, worst-affinity groups first.
@@ -102,8 +100,7 @@ def main():
     prefs = personalize.compute_prefs(plays, durations, id2artist, now=time.time())
     counts = prefs["play_counts"]
     # WANTED exemplars: trusted deliberate-taste signals only, undecayed (a track loved
-    # in the watch-history import IS taste, no matter how long ago) — see docstring for
-    # why library_seeds.csv is excluded
+    # in the watch-history import IS taste, no matter how long ago)
     wanted = set()
     p = ROOT / "data" / "seed_tracks.csv"
     if p.exists():
@@ -292,7 +289,7 @@ def write_review_html(gstats, rows, aff, size_of, cut, n_flagged, tot_bytes):
  .badge.unsure{background:#eee;color:#666}
  .why{color:#888;font-size:12px;padding:0 0 6px 26px;font-style:italic}
 </style>
-<h1>Purge review — flagged harvest contamination</h1>
+<h1>Purge review — songs that don't fit</h1>
 <div class="sum">__SUMMARY__</div>
 <div class="bar">
  <span class="cnt" id="cnt"></span>
