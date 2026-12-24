@@ -10,7 +10,7 @@ Steps:
   2. Paste that whole block into  auth/headers_raw.txt
   3. Run:  .venv\\Scripts\\python scripts/setup_auth.py
 
-The generated auth/browser.json is what harvest_radios.py uses. It contains your
+The generated auth/browser.json is what ytm_sync.py uses. It contains your
 session cookie -- it's gitignored; keep it private.
 """
 from __future__ import annotations

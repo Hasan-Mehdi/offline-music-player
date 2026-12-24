@@ -85,8 +85,7 @@ def version_flags(title_a, title_b):
 
 
 def norm(s):
-    """String normalizer — copied verbatim from scripts/curate.py so title matching
-    here behaves exactly like it does in the curation pipeline."""
+    """Lowercase, without accents or punctuation, for matching titles."""
     s = unicodedata.normalize("NFKD", str(s)).lower()
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]", " ", s)).strip()
 

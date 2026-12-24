@@ -7,9 +7,9 @@ sound-chained walk drifts (0.60 -> 0.40 in 15). We have three records of what go
 together, all already on disk:
 
   radios     data/radio_cache/<seed>.json: YT Music's own signed-in "Up next" list for a
-             seed (harvest_radios.py, June 2026), seed first, then ~50 members in order.
+             seed, seed first, then ~50 members in order.
   playlists  data/playlist_cache/<seed>.json: public playlists that contain a seed
-             (harvest_playlists.py), deduplicated by playlist id. One that is mostly one
+             each kept once, by playlist id. One that is mostly one
              channel (UPLOAD_SHARE) is an uploader's list, an album or a channel's uploads,
              and is its own source, "upload": it says "same channel", which the radio
              already knows, more than "played together".
