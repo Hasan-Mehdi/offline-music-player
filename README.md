@@ -9,7 +9,7 @@ firmware on a $124 HiFi Walker H2.
 
 | | |
 |---|---|
-| **Library** | 42,850 songs downloaded from YouTube to match my taste |
+| **Library** | 42,850 songs, picked to match my taste |
 | **Taste** | 10,941 YouTube Music listens, from Takeout exports |
 | **Picking** | a 512-number sound fingerprint per song, plus a scored shortlist |
 | **Device** | HiFi Walker H2 running Coda OS (Rockbox with Coda built in), 18,388 songs on a 64 GB card |
