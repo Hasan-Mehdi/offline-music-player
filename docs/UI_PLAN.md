@@ -1,5 +1,8 @@
 # Music Player UI — Build Plan
 
+> The plan from June 2026, before the player was built. The look it ended up with is in
+> [`DESIGN_NOTES.md`](DESIGN_NOTES.md), and the code in [`web/`](../web).
+
 Synthesized from a survey of the leading OSS players (Navidrome, Feishin, Supersonic, Koel,
 Jellyfin, Tauon…) + research on discovery UIs, the front-end stack, and "pro-feel" details.
 Goal: turn the current minimal Flask + vanilla-JS app into a real, polished, local-first player

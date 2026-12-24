@@ -2,7 +2,7 @@
 // Reuses viz/film's puppeteer-core (no new node_modules).
 //
 //   node viz/coda/capture.js preview [t1 t2 ...]   -> preview/*.png at key times
-//   node viz/coda/capture.js render  [fps]         -> frames/%05d.png + audio_cues.json
+//   node viz/coda/capture.js render  [fps] [n]     -> frames/%05d.png + audio_cues.json, by n browsers (4)
 //   node viz/coda/capture.js smoke                 -> load + controls + font check
 const http = require('http');
 const fs = require('fs');
@@ -46,18 +46,21 @@ async function shootWeb(){
   const page_file=process.env.CODA_PAGE||'coda.html';
   const srv=await serve();
   const port=srv.address().port;
-  const browser=await puppeteer.launch({executablePath:EDGE,headless:'new',
-    args:['--no-sandbox','--force-color-profile=srgb','--hide-scrollbars',
-          '--autoplay-policy=no-user-gesture-required']});
-  const page=await browser.newPage();
-  await page.setViewport({width:1920,height:1080,deviceScaleFactor:1});
-  const errs=[];
-  page.on('pageerror',e=>{errs.push('PAGEERR: '+e.message);console.log('PAGEERR:',e.message);});
-  page.on('console',m=>{if(m.type()==='error'){errs.push('CONSOLE: '+m.text());console.log('CONSOLE:',m.text());}});
-  const q = mode==='smoke' ? '' : '?capture=1';
-  await page.goto(`http://127.0.0.1:${port}/${page_file}${q}`,{waitUntil:'load'});
-  await page.waitForFunction('window.__ready===true',{timeout:60000});
-  await new Promise(r=>setTimeout(r,400));
+  const errs=[], q = mode==='smoke' ? '' : '?capture=1';
+  const open=async()=>{
+    const browser=await puppeteer.launch({executablePath:EDGE,headless:'new',
+      args:['--no-sandbox','--force-color-profile=srgb','--hide-scrollbars',
+            '--autoplay-policy=no-user-gesture-required']});
+    const page=await browser.newPage();
+    await page.setViewport({width:1920,height:1080,deviceScaleFactor:1});
+    page.on('pageerror',e=>{errs.push('PAGEERR: '+e.message);console.log('PAGEERR:',e.message);});
+    page.on('console',m=>{if(m.type()==='error'){errs.push('CONSOLE: '+m.text());console.log('CONSOLE:',m.text());}});
+    await page.goto(`http://127.0.0.1:${port}/${page_file}${q}`,{waitUntil:'load'});
+    await page.waitForFunction('window.__ready===true',{timeout:60000});
+    await new Promise(r=>setTimeout(r,400));
+    return {browser,page};
+  };
+  const {browser,page}=await open();
 
   if(mode==='smoke'){
     const info=await page.evaluate(async()=>({
@@ -91,13 +94,18 @@ async function shootWeb(){
     const out=path.join(DIR,'frames');
     fs.rmSync(out,{recursive:true,force:true}); fs.mkdirSync(out);
     console.log(`rendering ${N} frames @ ${fps}fps (${dur}s) ...`);
-    const t0=Date.now();
-    for(let f=0;f<N;f++){
-      await page.evaluate(tt=>window.__cap(tt),f/fps);
-      await page.screenshot({path:path.join(out,String(f).padStart(5,'0')+'.png')});
-      if(f%120===0){const el=(Date.now()-t0)/1000;
-        console.log(`  ${f}/${N}  ${(f/Math.max(el,0.001)).toFixed(1)} fps  ${el.toFixed(0)}s`);}
-    }
+    // a frame depends only on its time, so each browser takes its own stretch of the film
+    const t0=Date.now(), n=Math.max(1,Number(process.argv[4]||4)); let done=0;
+    await Promise.all(Array.from({length:n},async(_,k)=>{
+      const w=k?await open():{browser,page};
+      for(let f=Math.floor(N*k/n);f<Math.floor(N*(k+1)/n);f++){
+        await w.page.evaluate(tt=>window.__cap(tt),f/fps);
+        await w.page.screenshot({path:path.join(out,String(f).padStart(5,'0')+'.png')});
+        if(++done%600===0){const el=(Date.now()-t0)/1000;
+          console.log(`  ${done}/${N}  ${(done/el).toFixed(1)} fps  ${el.toFixed(0)}s`);}
+      }
+      if(k) await w.browser.close();
+    }));
     const cues=await page.evaluate(()=>({audio:window.AUDIO_CUES,sfx:window.SFX_CUES,
                                          dur:window.__filmDuration,fps:0}));
     cues.fps=fps;

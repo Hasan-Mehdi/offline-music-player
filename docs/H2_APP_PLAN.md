@@ -1,5 +1,9 @@
 # Coda on the HiFi Walker H2 — native app plan
 
+> The plan and where it stood on 2026-10-11. Since then: Bluetooth ([`h2/BLUETOOTH.md`](h2/BLUETOOTH.md)),
+> the radio engine ([`RADIO_ENGINE.md`](RADIO_ENGINE.md)), and two themes instead of the web player's look
+> ([`h2/THEMES.md`](h2/THEMES.md)). How to build it: [`firmware/README.md`](../firmware/README.md).
+
 ## Status (2026-10-11 night)
 
 | stage | state |
@@ -9,8 +13,6 @@
 | 2 Coda OS | **on the card and working on the H2** (2026-10-11 morning). Since then (sim-verified): Rockbox's settings in Coda's Settings (sleep timer, screen off, brightness, idle power-off, volume limit, bass, treble, headphones out; adjusted in place, saved to config.cfg), volume readout + limit on the volume keys, resume after power-off (paused, by time), battery icon on every screen, crash screen + restart instead of Rockbox's endless *PANIC* (and a 3-strikes crash-loop guard, `/.coda/boot.txt`), power-off hook (`coda_os_shutdown`, animation pending the round-2 pick in `docs/h2/boot/v2/`) |
 | 3 strip Rockbox UI | `out/coda-os-strip.zip`: the UI code is now actually gone, 1,270 KB -> 664 KB (utf8proc tag normalization, the settings table's menu formatters/callbacks, shortcuts/context menu/debug screen, Rockbox logos, voice/speex, bookmarks, keyboard, icons, theme; every cut `#ifdef CODA_OS_STRIP` in `patch_core.py`). Kept on purpose: the skin/viewport code Rockbox's own splash and shutdown paths draw through. Tools: `os/why_live.py` (why the linker keeps something), `os/map_sizes.py`. Sim-verified: boot, play, settings, USB in/out, power-off, resume |
 | 4 card / sync / engine / battery | card: full 18,388-song selection, verified. Play-log sync (`scripts/h2_sync.py`, inside `export_h2.py`). Engine **v3** (the web's current; supersedes v2.2) ported + golden-tested (`firmware/core/omp_engine3.c`, 86/86). Battery log + `scripts/h2_battery.py`; the measurement itself needs a device run |
-
-Morning handoff: `docs/h2/MORNING.md`.
 
 **Coda OS** (`firmware/rockbox/os/`): our Rockbox build (pinned 7d090f24b9) with Coda linked
 into the firmware as the root app. `build_os.sh sim|target` syncs the Coda sources, applies

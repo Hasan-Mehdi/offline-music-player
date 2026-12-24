@@ -1,5 +1,8 @@
 # Handheld device build (palm-sized player)
 
+> An early plan: the web player on a small Linux board. I went with the HiFi Walker H2 and a version
+> in C instead ([`H2_APP_PLAN.md`](H2_APP_PLAN.md)). The low-memory mode below still works.
+
 The whole runtime is: **Flask server + SQLite + one npz + a browser in kiosk mode**.
 No ML models run on the device — embeddings/neighbors are computed on the PC and copied over.
 
@@ -10,7 +13,7 @@ No ML models run on the device — embeddings/neighbors are computed on the PC a
 
 ## Prepare artifacts on the PC
 ```powershell
-.venv\Scripts\python scripts\build_library_db.py     # after new downloads
+.venv\Scripts\python scripts\build_library_db.py     # after adding songs
 .venv\Scripts\python scripts\muq_run.py              # embed new tracks (GPU)
 .venv\Scripts\python scripts\build_neighbors.py      # neighbors table + data/muq_fp16.npz
 cd web; npm run build                                # bakes UI into web/dist

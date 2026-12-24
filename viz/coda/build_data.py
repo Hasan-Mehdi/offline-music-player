@@ -1,30 +1,31 @@
 #!/usr/bin/env python3
 """Precompute everything viz/coda's film needs -> viz/coda/coda_data.json + assets/.
 
-"How Coda works" (see SCRIPT.md). Real data only, apart from the score bars in the
-"each one gets a score" shot, which illustrate the terms:
+"How Coda works" (see SCRIPT.md). Real data only, apart from which songs the skip shot
+strikes out (the two coming up that sound most like the skipped one):
 
   * covers.jpg      a 24x14 atlas of real embedded cover art (library sample, seeded)
-  * hero            one real track (the V-Ron Media cover on the device screenshots): its
+  * hero            one real track (the V-Ron Media cover on the old device screenshots): its
                     cover, plus its nearest and a far song, with all three centered MuQ
                     fingerprints in the hero's sorted order (similar songs follow its ramp)
-  * cands.jpg       the 40 songs that sound closest to the hero (real neighbours)
-  * lean            320 real fingerprints projected on (mean direction, top PC of the
-                    residual), before and after centering, plus |mean| and random cosines
-  * listens         every YouTube Music listen in the archived Takeout exports, per day
-  * pairs.jpg       real holdout songs (first heard after 2026-07-26) beside random ones
-  * engine3         firmware/host/build/test_engine3.exe is RUN here (86/86 ...)
+  * radio           the v4 radio: the 25 songs Coda lines up for a seed (server.radio_station),
+                    its YouTube Music radio beside a closest-sound chain, the play-together
+                    evidence for one pair, the radio count, a too-new song, two radios' known
+                    share, one song under several names (build_radio)
+  * parity          firmware/tools/test_radio_parity.py is RUN here (C radio == radio.py)
+  * labels          every card song's genre (song_labels), the biggest game series
   * code            line counts of Coda's C, per file, counted here
   * screens / boot  renders from the device code (docs/h2/c; the boot frames are split out
                     of docs/h2/boot/boot.gif, the approved animation)
   * themes          the mockup sheets in docs/h2/{menu,inner,pixel,room}, copied
   * web.png         the web player (node viz/coda/capture.js web, with server.py up)
-  * clips           three songs the H2 itself has played (plays.source='h2'),
+  * clips           seven songs the H2 itself has played (plays.source='h2'), one per stretch,
                     level-matched by the player's own r128 rule
 
 Rebuild (repo root, Windows):
     .venv\\Scripts\\python viz\\coda\\build_data.py
-    .venv\\Scripts\\python viz\\coda\\bundle.py         # -> coda_film.html (standalone)
+    .venv\\Scripts\\python viz\\coda\\build_data.py clips   # just the music, into the json
+    .venv\\Scripts\\python viz\\coda\\bundle.py        # -> coda_film.html (standalone)
     node viz\\coda\\capture.js render 30                # -> frames/ + audio_cues.json
     .venv\\Scripts\\python viz\\coda\\mux.py            # -> coda_film.mp4
 """
@@ -60,14 +61,25 @@ EMB = ROOT / "data" / "muq_embeddings.npz"
 SEED = 20261011
 
 HERO_VID = "U2Rs8h-ShQ8"          # V-Ron Media, "You Can Always Come Home" (on c_now / c_wheel_a)
-HOLDOUT_CUT = "2026-07-26"        # docs/EXPERIMENTS.md, the taste holdout
 
-# songs the H2 played (plays where source='h2'), in film order
+# songs the H2 played (plays where source='h2'), in film order: one per stretch of the film
+# (coda.html buildCues), none playing much over a minute and a half
 CLIPS = [
-    # key,    video_id,      start s, seconds, film target LUFS
-    ("pick",  "eBUp0hj3-jY", 0.0, 82.0, -18.0),    # Travel Journal, M&L Dream Team
-    ("build", "KTKdhiy6gbM", 0.0, 240.0, -18.0),   # DPPt Underground, jazz arrangement
-    ("boot",  "hRc_QTLPpyA", None, 240.0, -15.0),  # Polytope (start = the hit after ~61 s)
+    # key,     video_id,      start s, seconds, film target LUFS, mix gain, credit
+    ("pick",   "eBUp0hj3-jY", 0.0, 82.0, -18.0, 0.55,       # chapters 1-2
+     "“Travel Journal” ({artist}, from Mario & Luigi: Dream Team)"),
+    ("build",  "KTKdhiy6gbM", 0.0, 120.0, -18.0, 0.5,       # 3, the rewrite
+     "“The Underground / Captured a Flag!” jazz arrangement ({artist})"),
+    ("os",     "k9WtyKlUrp0", 2.7, 70.0, -15.0, 0.5,        # 4, Coda OS up to the power-on
+     "“Coronet Highlands” ({artist}, from Pokémon Legends: Arceus)"),
+    ("boot",   "hRc_QTLPpyA", None, 120.0, -15.0, 0.62,     # the boot (start = the hit after ~61 s)
+     "“Polytope” ({artist})"),
+    ("radio",  "oXr5AErjFo0", 0.0, 125.0, -15.0, 0.5,       # 5, from play-together on
+     "“Chainlink Charge (Night)” ({artist}, from Mario Kart World)"),
+    ("themes", "1QXt3j-ak-M", 0.0, 95.0, -18.0, 0.5,        # 6, the themes (Diorama's monitor plays it)
+     "“Brambles” ({artist})"),
+    ("end",    "XHDaKTbE-rs", 0.0, 90.0, -18.0, 0.5,        # 7, to the end
+     "“Tazmilian Woods” ({artist})"),
 ]
 LOUDNESS_OFFSET_DB = 9.0      # player rule: R128 -23 reference retargeted to -14
 MAKEUP_MAX = 12.0
@@ -75,6 +87,12 @@ MAKEUP_MAX = 12.0
 SCREENS = ["c_now", "c_wheel_a", "c_wheel_a_spin", "c_menu", "c_explore", "c_search_typed",
            "c_osts", "c_genres", "c_now_station", "c_queue_ost", "c_now_night",
            "c_wheel_a_night", "c_artists", "c_settings_v2", "c_now_sheet"]
+
+FILM = ["f_wheel", "f_sak_home", "f_sak_night", "f_sak_now", "f_queue", "f_dio_day", "f_dio_night",
+        "f_dio_clock", "f_dio_posters", "f_dio_pc", "f_dio_wheel", "f_dio_artists", "f_dio_songs"]
+# docs/h2/film: the screens as they are now (firmware/host coda_shots, 2026-12-24, against
+# data/h2_pack_2026-10-22): Sakurai plays WHEEL_SONG, Diorama "Brambles" (1QXt3j-ak-M)
+WHEEL_SONG = "F1WaIIvuuy0"         # BACK TO THE BASICS, OmarCameUp: the Wheel's, and the radio chapter's
 
 THEMES = [  # (docs/h2 path, asset name)
     ("menu/A@2x.png", "th_menu_a.png"), ("menu/B@2x.png", "th_menu_b.png"),
@@ -246,69 +264,211 @@ def build_neighbours(con, C, vids):
                          for v, c, _ in cands[:5]]}
 
 
-# --------------------------------------------------------------------------- listens
+# --------------------------------------------------------------------------- the radio (v4)
+
+RADIOS = ROOT / "data" / "radio_cache"
+GLOW_VID = "0WhRgpIHnEc"          # Kushagra, "Glow": a desi song whose radio is almost all new to me
+DUPE_HINT = ("my mind", "broken mind")   # the Vxlious song re-uploaded under each guest's name
+LANE = 24
 
 
-def build_listens(con):
-    import merge_takeout as mt
-    paths = sorted(mt.EXPORTS.glob(f"*{mt.WATCH}"))
-    seen, days, first = set(), Counter(), {}
-    for path in paths:
-        for vid, raw, t, _e in mt.music_events(mt.read_export(path)):
-            if (vid, raw) in seen:
-                continue
-            seen.add((vid, raw))
-            first[vid] = min(first.get(vid, t), t)
-            days[t.astimezone(timezone.utc).date().isoformat()] += 1
-    d0 = datetime.fromisoformat(min(days)).date()
-    d1 = datetime.fromisoformat(max(days)).date()
-    per = [days.get((d0.fromordinal(d0.toordinal() + i)).isoformat(), 0)
-           for i in range((d1 - d0).days + 1)]
-    p(f"listens: {len(seen)} listens / {len(first)} tracks, {d0} -> {d1}, busiest day {max(per)}")
+def build_radio(con, C, vids):
+    """Chapter 1's radio shots, all real: a seed's YouTube Music radio beside the chain you
+    get by always taking the closest-sounding song; the play-together evidence for one pair
+    of songs; how many radios are saved; a song too new to have any; the known share of two
+    radios; and one song uploaded under several names (data/same_recordings.csv)."""
+    import csv as _csv
+    from player_server import collab
+    idx = {str(v): i for i, v in enumerate(vids)}
+    meta = {v: (t, a) for v, t, a in con.execute("SELECT video_id, title, artist FROM tracks")}
+    radios = collab.load_radios(str(RADIOS))
+    rad = dict(radios)
+    listens = collab.load_listens(str(ROOT / "data" / "listens.csv"))
+    known = {v for _, v in listens}
+    plays = Counter(v for _, v in listens)
+    labels = {r["id"]: r for r in _csv.DictReader(open(ROOT / "data" / "song_labels.tsv", encoding="utf-8"),
+                                                  delimiter="\t")}
+    tiles, tile_at, art = [], {}, {}
 
-    # holdout pairs: songs first heard after the cut (in the library) beside random songs
-    cut = datetime.fromisoformat(HOLDOUT_CUT).replace(tzinfo=timezone.utc)
-    lib = [r[0] for r in con.execute("SELECT video_id FROM tracks ORDER BY video_id")]
-    libset = set(lib)
-    later = sorted(v for v, t in first.items() if t > cut and v in libset)
-    heard = set(first)
-    rng = np.random.default_rng(SEED + 1)
-    pos, neg = [], []
-    for i in rng.permutation(len(later)):
-        if len(pos) >= 12:
+    def has_art(v):
+        if v not in art:
+            art[v] = tile_of(con, v, 96) if v in idx else None
+        return art[v] is not None
+
+    def tile(v):
+        """atlas index of v's cover (radio.jpg), -1 when it isn't in the library or has none"""
+        if v not in tile_at:
+            tile_at[v] = len(tiles) if has_art(v) else -1
+            if has_art(v):
+                tiles.append(art[v])
+        return tile_at[v]
+
+    def song(v):
+        t, a = meta.get(v, ("", ""))
+        return {"vid": v, "title": t, "artist": a, "tile": tile(v), "known": v in known}
+
+    def cos(a, b):
+        return round(float(C[idx[a]] @ C[idx[b]]), 3)
+
+    def share(seed):
+        m = rad[seed]
+        return sum(v in known for v in m) / len(m)
+
+    # the seed the chapter follows: the song on the Wheel in f_wheel, with a long radio, mostly
+    # in the library
+    seed = WHEEL_SONG
+    assert (seed in rad and seed in idx and len(rad[seed]) >= 60
+            and sum(m in idx for m in rad[seed]) >= 40 and has_art(seed)), "pick another Wheel song"
+    seen_t = {norm_title(meta[seed][0])}
+    ytm = []
+    for v in rad[seed]:
+        if v in idx and norm_title(meta[v][0]) not in seen_t:
+            seen_t.add(norm_title(meta[v][0]))
+            ytm.append(v)
+        if len(ytm) >= LANE:
             break
-        t = tile_of(con, later[i], 96)
-        if t is not None:
-            pos.append(t)
-    for i in rng.permutation(len(lib)):
-        if len(neg) >= 12:
-            break
-        if lib[i] in heard:
+    chain, used, cur, seen_t = [], {seed}, idx[seed], {norm_title(meta[seed][0])}
+    for _ in range(LANE):                   # always the closest-sounding song to the last one
+        sims = C @ C[cur]
+        for j in np.argsort(-sims):
+            v = str(vids[j])
+            if v not in used and norm_title(meta[v][0]) not in seen_t:
+                break
+        used.add(v)
+        seen_t.add(norm_title(meta[v][0]))
+        chain.append(v)
+        cur = idx[v]
+    lanes = {"sound": [dict(song(v), sim=cos(seed, v)) for v in chain],
+             "ytm": [dict(song(v), sim=cos(seed, v)) for v in ytm]}
+
+    # the 25 Coda lines up for the seed: the web player's own radio (server.radio_station, the
+    # engine the H2 runs too); for the skip shot, the later songs most like the third one
+    import server
+    with server.app.app_context():
+        plan = [r.get("id") or r["video_id"] for r in server.radio_station(seed, 25)]
+    skip_at = 2
+    like = sorted(range(skip_at + 1, skip_at + 9), key=lambda j: -cos(plan[skip_at], plan[j]))[:2]
+    queue = {"songs": [dict(song(v), sim=cos(seed, v)) for v in plan], "skip_at": skip_at,
+             "like": sorted(like), "like_sim": [cos(plan[skip_at], plan[j]) for j in sorted(like)]}
+
+    # play-together evidence for my most-played song with a long radio: baskets with it, per
+    # source, and the partner song seen with it in all three
+    ts = next(v for v, _ in plays.most_common()
+              if v in rad and v in idx and len(rad[v]) >= 60 and sum(m in idx for m in rad[v]) >= 40
+              and has_art(v))
+    sits = collab.sittings(listens)
+    src = {"radio": [[s] + m for s, m in radios],
+           "playlist": [ids for _, ids in collab.load_playlists(str(ROOT / "data" / "playlist_cache"))],
+           "sitting": [c for st in sits for c in collab.chunks(st)]}
+    with_seed = {k: [b for b in bs if ts in b] for k, bs in src.items()}
+    co = {k: Counter(v for b in bs for v in set(b) if v != ts) for k, bs in with_seed.items()}
+    pool = [v for v in co["radio"] if v in idx and v in co["playlist"] and v in co["sitting"]] or \
+           [v for v in co["radio"] if v in idx and v in co["playlist"]]
+    partner = max((v for v in pool if has_art(v)),
+                  key=lambda v: co["radio"][v] + co["playlist"][v] + co["sitting"][v])
+    examples = {}
+    for k, bs in with_seed.items():
+        ex = []
+        for b in bs:
+            if partner in b:
+                i, j = b.index(ts), b.index(partner)
+                lo = max(0, min(i, j) - 2)
+                ex.append([dict(song(v), mark=1 if v == ts else 2 if v == partner else 0)
+                           for v in b[lo:lo + 7]])
+            if len(ex) >= 3:
+                break
+        examples[k] = ex
+    together = {"seed": song(ts), "partner": song(partner),
+                "counts": {k: co[k][partner] for k in src}, "with_seed": {k: len(b) for k, b in with_seed.items()},
+                "examples": examples}
+
+    # a song too new for any of that: the latest first listen in no radio and no playlist
+    in_any = set(rad) | {m for _, ms in radios for m in ms} | {v for b in src["playlist"] for v in b}
+    first = {}
+    for t, v in listens:
+        first.setdefault(v, t)
+    fresh = next(v for v in sorted(first, key=first.get, reverse=True)
+                 if v in idx and v not in in_any and has_art(v))
+    sims = C @ C[idx[fresh]]
+    near, seen_t = [], {norm_title(meta[fresh][0])}
+    for j in np.argsort(-sims):
+        v = str(vids[j])
+        if norm_title(meta[v][0]) in seen_t or not has_art(v):
             continue
-        t = tile_of(con, lib[i], 96)
-        if t is not None:
-            neg.append(t)
-    atlas(pos + neg, 12, 96, "pairs.jpg")
-    p(f"pairs: {len(pos)} later-found + {len(neg)} random ({len(later)} later-found in library now)")
-    return {"total": len(seen), "tracks": len(first), "first": d0.isoformat(),
-            "last": d1.isoformat(), "per_day": per}, {"file": "pairs.jpg", "n": len(pos)}
+        seen_t.add(norm_title(meta[v][0]))
+        near.append(dict(song(v), sim=round(float(sims[j]), 3)))
+        if len(near) >= 6:
+            break
+
+    # how much of a radio I already know: Glow's, and the game soundtrack radio that's most known
+    game = next(s for s in sorted((s for s in rad if len(rad[s]) >= 60 and labels.get(s, {}).get("kind") == "game"
+                                    and s in idx), key=lambda s: (-share(s), s)) if has_art(s))
+    familiar = []
+    for s in (GLOW_VID, game):
+        familiar.append({"seed": song(s), "share": round(share(s), 3), "n": len(rad[s]),
+                         "slots": [song(v) for v in rad[s][:LANE]]})
+
+    # one song under several names: the same_recordings.csv pairs around the Vxlious song
+    pairs = list(_csv.DictReader(open(ROOT / "data" / "same_recordings.csv", encoding="utf-8")))
+    group = {v for v, (t, a) in meta.items() if any(h in (t or "").lower() for h in DUPE_HINT)
+             and "vxlious" in f"{t} {a}".lower()}
+    same = [r for r in pairs if float(r["cover_short"]) >= 0.6]
+    grew = True
+    while grew:                             # the copies of copies, the way radio.works joins them
+        grew = False
+        for r in same:
+            if (r["a"] in group) != (r["b"] in group):
+                group |= {r["a"], r["b"]}
+                grew = True
+    score = [float(r["cover_short"]) for r in same if r["a"] in group and r["b"] in group]
+    dupes = {"songs": [song(v) for v in sorted(group, key=lambda v: meta[v][1].lower())][:8],
+             "n": len(group), "melody": round(float(np.median(score)), 2) if score else None}
+
+    fresh_song = song(fresh)                # (every song() call before the atlas is written)
+    atlas(tiles, 12, 96, "radio.jpg")
+    p(f"radio: seed {meta[seed][1]} - {meta[seed][0]}; partner {meta[partner][0]} "
+      f"{together['counts']}; fresh {meta[fresh][0]}; familiar Glow {familiar[0]['share']:.0%}, "
+      f"{meta[game][0]} {familiar[1]['share']:.0%}; dupes {dupes['n']}; {len(radios)} radios; {len(tiles)} covers")
+    return {"seed": song(seed), "lanes": lanes, "queue": queue, "together": together, "radios": len(radios),
+            "fresh": {"song": fresh_song, "near": near}, "familiar": familiar, "dupes": dupes,
+            # docs/RADIO_ENGINE.md, "Why": 1,572 signed-in radios (scripts/eval_ytm.py), quoted not re-run;
+            # P@25 measured 2026-12-24 with eval_ytm.py's functions, on the same 100 radios (fetched
+            # since October, hidden from the model); the radio alone over 400: 30.4%
+            "bench": {"p25_old": 2.7, "p25_new": 29.8, "test_radios": 100, "sim_ytm": [0.56, 0.52], "sim_old": [0.60, 0.35],
+                      "known_ytm": 34, "known_old": 5, "radios": 1572},
+            "atlas": {"file": "radio.jpg", "cols": 12, "px": 96, "n": len(tiles)}}
+
+
+def run_radio_parity():
+    """firmware/tools/test_radio_parity.py: the C radio (omp_radio.c) against radio.py, on the
+    card's pack when it's in, else the copy in data/h2_pack_2026-10-22."""
+    pack = Path("E:/.coda/pack")
+    if not (pack / "radio.bin").exists():
+        pack = ROOT / "data" / "h2_pack_2026-10-22"
+    out = subprocess.run([sys.executable, str(ROOT / "firmware" / "tools" / "test_radio_parity.py"), str(pack), "400"],
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900,
+                         env=dict(os.environ, PYTHONUTF8="1"))
+    m = re.search(r"(\d+)/(\d+) identical picks", out.stdout)
+    assert m and m[1] == m[2], f"radio parity did not pass:\n{out.stdout}\n{out.stderr}"
+    p(f"radio parity: {m[1]}/{m[2]} identical picks ({pack})")
+    return {"cases": int(m[2]), "match": int(m[1])}
+
+
+def build_genres():
+    """Chapter 4's labels: every card song's genre from data/song_labels.tsv (song_labels.genres,
+    the same mapping the card's Genres use), the biggest game series, and the card's soundtrack
+    count (scripts/h2_crates.py, 2026-11-23: 679 crates)."""
+    import song_labels as sl
+    facts = sl.load()
+    g = Counter(sl.genres(facts).values())
+    series = Counter(f["series"] for f in facts.values() if f.get("kind") == "game" and f.get("series"))
+    p(f"genres: {len(facts)} songs labelled, {len(g)} genres")
+    return {"genres": len(g), "soundtracks": 679, "labelled": len(facts),
+            "names": [[n, c] for n, c in g.most_common()],
+            "series": [[s, n] for s, n in series.most_common(10)]}
 
 
 # --------------------------------------------------------------------------- device facts
-
-
-def run_engine3():
-    exe = ROOT / "firmware" / "host" / "build" / "test_engine3.exe"
-    out = subprocess.run([str(exe), str(ROOT / "data" / "device_pack_v3"),
-                          str(ROOT / "firmware" / "host" / "goldens_v3")],
-                         capture_output=True, text=True, encoding="utf-8", errors="replace",
-                         timeout=300)
-    txt = out.stdout + out.stderr
-    m = re.search(r"(\d+) cases, (\d+) picks match, (\d+) explored, worst score diff ([0-9.e+-]+)", txt)
-    assert m and out.returncode == 0 and "OK" in txt, f"engine parity did not pass:\n{txt}"
-    cases, match, explored, worst = int(m[1]), int(m[2]), int(m[3]), float(m[4])
-    p(f"engine3: {match}/{cases} identical, {explored} explored, worst {worst:.2e}")
-    return {"cases": cases, "match": match, "explored": explored, "worst": worst}
 
 
 def code_lines():
@@ -337,6 +497,8 @@ def copy_media():
     h2 = ROOT / "docs" / "h2"
     for s in SCREENS:
         copy_png(h2 / "c" / f"{s}@2x.png", ASSETS / f"{s}.png")
+    for s in FILM:
+        copy_png(h2 / "film" / f"{s}@2x.png", ASSETS / f"{s}.png")
     # the boot animation the user approved is boot.gif (rendered by the device code); the
     # boot_*.png frames beside it are left over from the first, rejected turntable version
     from PIL import Image, ImageSequence
@@ -354,9 +516,9 @@ def copy_media():
             copy_png(h2 / src, ASSETS / name)
             themes.append(name)
     assert (ASSETS / "web.png").exists(), "assets/web.png missing: run `node viz/coda/capture.js web` with server.py up"
-    p(f"media: {len(SCREENS)} device renders, {len(boot)} boot frames ({sum(boot_ms)} ms), "
+    p(f"media: {len(SCREENS) + len(FILM)} device renders, {len(boot)} boot frames ({sum(boot_ms)} ms), "
       f"{len(themes)} theme mockups")
-    return {"screens": SCREENS, "boot": boot, "boot_ms": boot_ms, "themes": themes}
+    return {"screens": SCREENS + FILM, "boot": boot, "boot_ms": boot_ms, "themes": themes}
 
 
 # --------------------------------------------------------------------------- audio
@@ -395,7 +557,7 @@ def find_hit(path, lo=59.0, hi=64.0):
 
 def build_clips(con):
     out = {}
-    for key, vid, start, secs, target in CLIPS:
+    for key, vid, start, secs, target, gain, credit in CLIPS:
         path, dur, g, title, artist = con.execute(
             "SELECT path, duration, r128_gain_db, title, artist FROM tracks WHERE video_id=?",
             (vid,)).fetchone()
@@ -417,7 +579,8 @@ def build_clips(con):
         p(f"clip {key}: {artist} - {title[:50]}  start {start:.2f}s  {secs:.0f}s  "
           f"makeup {makeup:+.1f} dB  {got2:.1f} LUFS")
         out[key] = {"file": f.name, "vid": vid, "title": title, "artist": artist,
-                    "start": round(start, 3), "len": round(secs, 2), "lufs": got2}
+                    "start": round(start, 3), "len": round(secs, 2), "lufs": got2,
+                    "gain": gain, "credit": credit.format(artist=artist)}
     return out
 
 
@@ -461,25 +624,30 @@ def fonts():
 
 def main():
     con = sqlite3.connect(DB)
+    if sys.argv[1:] == ["clips"]:           # just the music, into the existing coda_data.json
+        path = OUT / "coda_data.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for f in ASSETS.glob("clip_*.m4a"):
+            f.unlink()
+        data["clips"] = build_clips(con)
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        p("wrote coda_data.json (clips only)")
+        return
     n_tracks = con.execute("SELECT COUNT(*) FROM tracks").fetchone()[0]
     X, vids = load_emb(con)
-    lean, C = build_lean(X)
-    fp, cands = build_neighbours(con, C, vids)
-    listens, pairs = build_listens(con)
+    _lean, C = build_lean(X)                # the centered fingerprints
+    fp, _cands = build_neighbours(con, C, vids)
     data = {
         "built": datetime.now().isoformat(timespec="seconds"),
         "library_tracks": n_tracks,
-        "fp": fp, "cands": cands,
+        "fp": fp,
         "covers": build_covers(con),
-        "lean": lean,
-        "listens": listens, "pairs": pairs,
-        # docs/EXPERIMENTS.md "Autoplay engine v3" (scripts/eval_autoplay.py), quoted not re-run
-        "v3": {"auc_raw": 0.539, "auc_centered": 0.669, "auc_random": 0.515,
-               "holdout_tracks": 410, "holdout_cut": HOLDOUT_CUT, "explore_share": 0.18},
-        "engine3": run_engine3(),
+        "radio": build_radio(con, C, vids),
+        "parity": run_radio_parity(),
+        "labels": build_genres(),
         "code": code_lines(),
-        "device": {"name": "HiFi Walker H2", "price": "$124", "card_songs": 18388, "card_gb": 64,
-                   "plugin_mb": 2, "os_heap_mb": 8, "audio_buf_mb": 19.8, "ram_mb": 32},
+        "device": {"name": "HiFi Walker H2", "price": "$124", "card_songs": 53481, "card_gb": 256,   # the 2026-11-23 sync
+                   "plugin_mb": 2, "os_heap_mb": 16, "audio_buf_mb": 7.8, "ram_mb": 32},
         "media": copy_media(),
         "clips": build_clips(con),
     }

@@ -1,0 +1,57 @@
+--- a/firmware/host/coda_shots.c
++++ b/firmware/host/coda_shots.c
+@@ -191,9 +191,9 @@
+             int f = 0;
+             app_open(A, V_LIBRARY); top(); key(K_SCROLL, kind ? 0 : 1); run(600);
+             key(K_PLAY, 0); run(1200);
+-            key(K_SCROLL, kind ? 9000 : 2950); run(1200);
++            key(K_SCROLL, kind ? 6904 : (getenv("BK_A") ? atoi(getenv("BK_A")) : 3195)); run(1200);
+             snprintf(nm, sizeof nm, "bk_%s", tag); shot(nm);
+-            for (int t = 0; t < 6; t++) {
++            for (int t = 0; t < (getenv("BK_A") ? 0 : 6); t++) {
+                 key(K_SCROLL, TURN[t]);
+                 for (int k = 0; k < 12; k++) {
+                     snprintf(nm, sizeof nm, "bkf_%s_%03d", tag, f++); shot(nm);
+@@ -343,6 +343,42 @@
+                1000.0 * (c4 - c3) / CLOCKS_PER_SEC / N);
+         return 0;
+     }
++    if (getenv("SHOTS_FILM")) {                        /* the film's and the README's screens: "<sakurai id>,<diorama id>" */
++        static const uint8_t kef[6] = { 0x04, 0x52, 0xc7, 0x77, 0x88, 0x99 };
++        const char *ids = getenv("SHOTS_FILM");
++        uint32_t n = brain_n(), sid = brain_find(ids), did = brain_find(ids + 12);
++        char nm[64];
++        if (sid >= n || did >= n) { printf("not in the pack\n"); return 1; }
++        app_set_skin(A, 0); app_set_night(A, 0); plat_host_set_clock(16, 0);
++        run(1500);
++        app_play(A, sid); run(20000);
++        plat_bt_power(1); run(1600); plat_bt_connect(kef); run(2600);
++        app_open(A, V_MENU); top(); run(12000); shot("f_sak_home");
++        app_open(A, V_NOW); run(4900); shot("f_sak_now");
++        app_open(A, V_QUEUE); run(900); shot("f_queue");
++        app_open(A, V_WHEEL); run(600); for (int d = 0; d < 511 && app_wheel_item(A, app_wheel_focus(A)) != sid; d++) key(K_SCROLL, 1); run(2500); shot("f_wheel");
++        app_set_night(A, 1);
++        app_open(A, V_MENU); top(); run(900); shot("f_sak_night");
++        app_open(A, V_NOW); run(900); shot("f_sak_now_night");
++        app_set_night(A, 0);
++        app_set_skin(A, 1); app_open(A, V_MENU); top();
++        app_play(A, did); run(20000);
++        static const int HM[6][2] = { { 10, 30 }, { 13, 0 }, { 16, 20 }, { 20, 40 }, { 21, 30 }, { 23, 40 } };
++        for (int i = 0; i < 6; i++) {
++            app_set_night(A, -1); plat_host_set_clock(HM[i][0], HM[i][1]);
++            app_open(A, V_MENU); top(); run(12000);
++            snprintf(nm, sizeof nm, "d_%02d%02d", HM[i][0], HM[i][1]); shot(nm);
++        }
++        app_play(A, did); run(15000);
++        app_set_night(A, 0); plat_host_set_clock(10, 30);
++        app_open(A, V_MENU); top(); run(900);
++        for (int i = 0; i < 9; i++) { if (i) { key(K_SCROLL, 1); run(900); } snprintf(nm, sizeof nm, "d_pick%d", i); shot(nm); }
++        app_open(A, V_NOW); run(1200); shot("d_now");
++        plat_host_set_clock(16, 0); app_play(A, sid); run(2000);
++        app_open(A, V_WHEEL); run(600); for (int d = 0; d < 511 && app_wheel_item(A, app_wheel_focus(A)) != sid; d++) key(K_SCROLL, 1); run(2500); shot("f_dio_wheel");
++        printf("ok -> %s\n", out_dir);
++        return 0;
++    }
+     if (getenv("SHOTS_SAK")) {                         /* 10-25: Sakurai redone: the home round, its pages, night */
+         static const uint8_t kef[6] = { 0x04, 0x52, 0xc7, 0x77, 0x88, 0x99 };
+         char nm[64];

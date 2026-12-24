@@ -3,9 +3,9 @@
 An offline music player that picks the next song for me. It runs in a browser on my PC, and as its
 own firmware on a $124 HiFi Walker H2.
 
-[![The HiFi Walker H2 running Coda](docs/media/teaser.gif)](docs/media/how-coda-works.mp4)
+[![The HiFi Walker H2 running Coda](docs/media/teaser.gif)](https://hasan-mehdi.github.io/offline-music-player/)
 
-**[▶ Watch the film: How Coda works (7:27, with sound)](docs/media/how-coda-works.mp4)**
+**[▶ Watch the film: How Coda works (7:27, with sound)](https://hasan-mehdi.github.io/offline-music-player/)**
 
 | | |
 |---|---|
@@ -93,19 +93,27 @@ Only the bottom layer of Coda touches hardware, so the same app could move to a 
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt -r requirements-ml.txt   # GPU install order: see requirements-ml.txt
+.venv\Scripts\python -m pip install -r requirements.txt
 cd web; npm install; npm run build; cd ..
-.venv\Scripts\python scripts\server.py      # http://127.0.0.1:5000
-.venv\Scripts\python -m pytest -q
+.venv\Scripts\python scripts\build_library_db.py --libdir D:\OfflineMusic   # index the songs
+.venv\Scripts\python scripts\server.py        # http://127.0.0.1:5000
+.venv\Scripts\python -m pytest -q            # the tests
 ```
 
-The library lives outside the repo (`D:\OfflineMusic`). `auth/`, `data/`, `music/` and `external/`
+The songs are Opus files in a folder outside the repo, each named with its YouTube id at the end:
+`Title [abcdefghijk].opus`. Picking by sound needs an NVIDIA GPU: install
+[`requirements-ml.txt`](requirements-ml.txt) in the order it gives, then run `muq_run.py` and
+`build_neighbors.py`.
+
+`auth/`, `data/`, `music/` and `external/`
 are gitignored: they hold credentials, personal data and clones.
 
 <details>
 <summary><b>Scripts</b></summary>
 
-**Listening history and loudness**
+**Library and listening history**
+- `build_library_db.py`: indexes the songs into `data/library.db`; re-run it after adding some
+- `scan_analysis.py`: tempo, key and energy of each song
 - `parse_takeout_history.py`: Takeout watch-history → frequency/recency-weighted seeds
 - `merge_takeout.py`: folds a new Takeout export into the cumulative history (Google only exports ~7 months, so always merge)
 - `ytm_sync.py`: keeps up with my YouTube Music account, read-only (Listen again, history, radios)
@@ -117,7 +125,7 @@ are gitignored: they hold credentials, personal data and clones.
 - `same_recordings.py`: finds one song uploaded under several names, by melody
 
 **Algorithm / analysis**
-- `muq_run.py`: incremental MuQ-MuLan embedding (GPU) → `data/muq_embeddings.npz`
+- `muq_run.py`: incremental MuQ-MuLan embedding (GPU) → `data/muq_embeddings.npz`; `build_neighbors.py` lists each song's closest ones
 - `build_salience_index.py` / `deep_salience.py` / `hum_search.py`: hum-to-search (polyphonic melody salience + GPU local alignment, `POST /api/hum`); re-run the build after adding songs, it only indexes new tracks
 - `player_server/radio.py`: the radio; `eval_ytm.py` measures it against YouTube Music's
 - `genre_map.py` / `vgm_space.py`: genre map and VGM sub-space → `viz/`

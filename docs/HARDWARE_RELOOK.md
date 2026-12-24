@@ -1,5 +1,8 @@
 # Hardware relook — 2026-10-09 (round 2: 2026-10-10)
 
+> How it ended: I bought the HiFi Walker H2, and Coda runs on it as its own firmware
+> ([`firmware/`](../firmware)). WSL is installed and builds it.
+
 ## Round 2 — the brief changes: pocketable, looks like an MP3 player (not a Game Boy)
 
 User feedback on round 1: "really want it to be more pocketable and more of an MP3 player

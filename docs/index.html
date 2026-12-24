@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How Coda works</title>
+<meta name="description" content="A 7:27 film about Coda, the offline music player I made, and the HiFi Walker H2 it runs on.">
+<meta property="og:title" content="How Coda works">
+<meta property="og:description" content="A 7:27 film about Coda, the offline music player I made, and the HiFi Walker H2 it runs on.">
+<meta property="og:type" content="video.other">
+<meta property="og:url" content="https://hasan-mehdi.github.io/offline-music-player/">
+<meta property="og:image" content="https://hasan-mehdi.github.io/offline-music-player/media/film-cover.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><rect width='8' height='8' fill='%23e0301e'/></svg>">
+<style>
+  @font-face{font-family:"Archivo Black";src:url(media/archivo-black-400.woff2) format("woff2");font-display:swap}
+  *{box-sizing:border-box}
+  body{margin:0;background:#ebe8df;color:#141414;font:17px/1.5 Arial,Helvetica,sans-serif}
+  main{width:min(1200px,calc(100vw - 32px));width:min(1200px,calc(100vw - 32px),calc((100vh - 230px)*16/9));min-width:min(560px,calc(100vw - 32px));margin:0 auto;padding:28px 0 48px}
+  h1{font:400 34px/1.1 "Archivo Black",Arial,sans-serif;margin:0 0 16px}
+  video{display:block;width:100%;aspect-ratio:16/9;background:#ebe8df;border:1px solid #141414}
+  ol{list-style:none;margin:16px 0 20px;padding:0;display:flex;flex-wrap:wrap;gap:4px 22px}
+  button{font:inherit;color:inherit;background:none;border:0;border-bottom:2px solid transparent;padding:6px 0;cursor:pointer}
+  button span{color:#6d6d66;font-variant-numeric:tabular-nums;margin-right:6px}
+  button:hover{border-color:#141414}
+  button[aria-current=true]{color:#002fa7;border-color:#002fa7}
+  a{color:#002fa7}
+  :focus-visible{outline:2px solid #002fa7;outline-offset:3px}
+</style>
+<main>
+  <h1>How Coda works</h1>
+  <video id="film" controls playsinline preload="metadata" poster="media/film-cover.jpg" src="media/how-coda-works.mp4"></video>
+  <ol id="chapters"></ol>
+  <a href="https://github.com/Hasan-Mehdi/offline-music-player">The code is on GitHub</a>
+</main>
+<script>
+  // start times from the film's own page list (viz/coda/coda.html, CHAPTERS)
+  const film=document.getElementById('film'), list=document.getElementById('chapters');
+  const chapters=[[0,'Why this player'],[44.4,'What’s inside'],[72.8,'Rewriting it in C'],[162.5,'Coda OS'],
+    [223.9,'How it picks songs'],[363.3,'Themes'],[417.9,'What’s next']];
+  const buttons=chapters.map(([t,name])=>{
+    const b=document.createElement('button'), at=document.createElement('span'), li=document.createElement('li');
+    at.textContent=Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+    b.append(at,name); b.onclick=()=>{ film.currentTime=t; film.play(); };
+    li.append(b); list.append(li); return b;
+  });
+  const mark=()=>{ let on=0; chapters.forEach(([t],i)=>{ if(film.currentTime>=t-0.05) on=i; });
+    buttons.forEach((b,i)=>b.setAttribute('aria-current',i===on&&film.currentTime>0)); };
+  film.addEventListener('timeupdate',mark); film.addEventListener('seeking',mark);
+</script>
+</html>

@@ -28,6 +28,11 @@ song that just ended, one step at a time.
 So the old engine drifted away from where you started. It almost never played a song you know, and it
 needed a cooldown for each way that went wrong (fatigue, sameness, artist, franchise).
 
+**December 2026:** the table is from October, against radios fetched in June. Measured again on
+radios fetched since October, about 30% of the first 25 songs are the same (400 radios, each hidden
+from the engine), and about 3% for the old walk (100 of them). That was the version on my PC, which
+has a few changes that aren't in this repo.
+
 ## Listen again → one song's radio (2026-10-22)
 
 How the player is used: tap something on Listen again (the Wheel), listen to its radio for as long as
@@ -79,8 +84,8 @@ radios are kept in `data/radio_cache_2026-06/`.
 
 **What it can't fix by itself:** a radio only plays what's in the library. YT Music's Glow radio had 4
 of its songs in the library. `export_h2.card_first` puts the Wheel, its lists and the start of each
-Wheel song's YT Music radio on the card first, and the missing Listen again / liked songs are a
-download list (`data/dl_listen_again.csv`).
+Wheel song's YT Music radio on the card first, and the missing Listen again / liked songs are
+listed in `data/dl_listen_again.csv`.
 
 ## How it picks
 

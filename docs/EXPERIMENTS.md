@@ -1,5 +1,8 @@
 # Algorithm experiments & findings
 
+> The experiments in the order they were run, June to October 2026. How songs are picked now:
+> [`RADIO_ENGINE.md`](RADIO_ENGINE.md).
+
 Rigorous offline evaluation on the real library (mid-2026). Two signal families were
 tested: **collaborative** (YouTube radio co-occurrence) and **content** (audio/text
 embeddings). Leave-out protocol: hold out 20% of known favourites (played >=3x), score
@@ -208,9 +211,8 @@ covers, trailer music.
 
 - **Content's contribution to *recommendation* (not autoplay) is not yet proven** — we
   only have audio for favourites, so a fair collab-vs-content rec test needs audio for
-  non-favourite distractors (download + MuQ-embed candidate pool).
-- Headline numbers were measured on ~510 tracks (early in the download). The library is
-  now ~2,000+ and growing; re-run `scripts/run_all.py` to refresh metrics on the full set.
+  non-favourite distractors.
+- The headline numbers were measured on ~510 tracks, when the library was small.
 
 ## Game franchises in autoplay (2026-10-11)
 

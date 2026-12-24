@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inline coda_data.json, the fonts, every image and the three audio clips into coda.html
+"""Inline coda_data.json, the fonts, every image and the music clips into coda.html
 -> coda_film.html (double-clickable, works offline from disk, no network at all).
 
 Rebuild:  .venv\\Scripts\\python viz\\coda\\bundle.py
@@ -26,7 +26,7 @@ for font in ["archivo-black-400", "archivo-400", "archivo-600", "inconsolata-500
     assert ref in html, ref
     html = html.replace(ref, f"url('{uri(font + '.woff2')}')")
 
-names = (["covers.jpg", "cands.jpg", "pairs.jpg", "web.png", "fp_hero.jpg", "fp_near.jpg", "fp_far.jpg"]
+names = (["covers.jpg", "radio.jpg", "web.png", "fp_hero.jpg", "fp_near.jpg", "fp_far.jpg"]  # = coda.html's loadData
          + [s + ".png" for s in data["media"]["screens"]] + data["media"]["boot"]
          + data["media"]["themes"] + [c["file"] for c in data["clips"].values()])
 media = {n: uri(n) for n in names}

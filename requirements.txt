@@ -1,8 +1,11 @@
-# Collection toolchain (data acquisition phase)
-ytmusicapi      # clean metadata, song radios, library, history
-mutagen         # read/write audio tags
+# What the player, the radio and the tests need (no GPU)
+flask           # the web server
+numpy
+scipy           # the radio's play-together model
+scikit-learn
+mutagen         # reads the songs' tags and covers
+librosa         # tempo, key and loudness of each song (scan_analysis.py)
+ytmusicapi      # my YouTube Music history and radios, read-only (ytm_sync.py)
+pytest
 
-# Tagging (added at the MBID step):
-# beets         # MusicBrainz autotagger -> stamps MBIDs (the bridge to the algo layer)
-
-# Algorithmic phase is handled out-of-process by AudioMuse-AI (Docker), see external/
+# Fingerprints by sound (MuQ-MuLan) and hum-to-search need an NVIDIA GPU: requirements-ml.txt

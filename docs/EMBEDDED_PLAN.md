@@ -9,7 +9,7 @@ The ML stays on the PC and ships to the device as flat files ("device pack");
 the brain is portable C (`firmware/core/`, parity-tested) that runs on ANY path
 below. Researched 2026-07-10/11 + user deep-research 2026-07-11.
 
-## The fork: two viable paths (decision pending)
+## The fork: two viable paths (path 1 it was, with the H2)
 
 **Path 1 — buy + port (Surfans F20 / Aigo Eros Q / HiFi Walker H2, ~$100–130).**
 Same OEM device under three brands: Ingenic X1000 1GHz MIPS + 32MB RAM, ES9018K2M
@@ -229,9 +229,9 @@ Album art: none in pack v1 (wheel uses genre-coded wedges + type). v2 exporter a
 
 ## Sync workflow (PC ↔ device)
 
-1. After new downloads/embeddings: `python scripts/export_device_pack.py` (16s).
+1. After adding songs: `python scripts/export_device_pack.py` (16s).
 2. Sharded robocopy of `D:\OfflineMusic` → SD `\music\` + copy `data/device_pack` → SD `\pack\`.
-3. Pull device `plays.log` → future `scripts/import_device_plays.py` merges into the
+3. Pull device `plays.log` → a script merges it into the
    `plays` table (video_id keyed) so desktop and device share one taste history.
 
 ## Milestones

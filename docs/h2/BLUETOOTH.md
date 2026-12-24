@@ -124,9 +124,10 @@ solid in our own build. That's what this is.
   the charge and the radio waits (`bt: waiting (the charger switched the player on)`): a
   player charging at night doesn't take the earbuds from the phone. The player proper
   (any button) starts it as it was.
-- Not yet addressed: on 4 of about 25 boots the chip didn't answer (`hci: controller
-  stopped accepting data (CTS stuck)`, three tries); the next boot was fine. (Patch 0018
-  retries with the chip held off longer and the UART started afresh.)
+- On 4 of about 25 boots the chip didn't answer (`hci: controller stopped accepting data
+  (CTS stuck)`, three tries); the next boot was fine.
+  Patch 0018 retries with the chip held off longer and the UART started afresh, and 0020 (below)
+  tries again by itself.
 
 ## The song on a car's display (patch 0019, 2026-10-15)
 
